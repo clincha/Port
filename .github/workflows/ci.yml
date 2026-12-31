@@ -38,3 +38,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - run: docker push "$IMAGE"
+      - name: Push the release tag
+        if: github.ref_type == 'tag'
+        run: |
+          docker tag "$IMAGE" "ghcr.io/clincha/port:$GITHUB_REF_NAME"
+          docker push "ghcr.io/clincha/port:$GITHUB_REF_NAME"
