@@ -7,6 +7,7 @@ button:hover{background:#ffe9df}
 button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px;padding:10px 20px;background:var(--deep);color:#fff}
 h1{margin:0;font-size:32px;font-weight:800;line-height:1}
+h1 small{font-size:14px;font-weight:400;color:#cfe3ea}
 h2{margin:0;font-size:20px}
 .stat{display:grid;line-height:1.2}
 .stat b{font-size:20px;font-variant-numeric:tabular-nums}
@@ -16,27 +17,41 @@ h2{margin:0;font-size:20px}
 .on,.on:hover{background:var(--hot);color:#16252c}
 main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:0}
 #port{padding:10px 20px 20px;overflow-y:auto}
-#hint{margin:0 0 8px;min-height:1.4em;font-weight:600}
+#hint{position:sticky;top:-10px;z-index:1;background:var(--land);margin:0;padding:8px 0;min-height:1.4em;font-weight:600}
 #hint.bad{color:var(--bad)}
 .scroll{overflow-x:auto}
-canvas{display:block;width:100%;min-width:680px;max-width:calc((100vh - 330px)*24/14);margin:auto;aspect-ratio:24/14;border-radius:10px;touch-action:manipulation}
+canvas{display:block;width:100%;min-width:680px;max-width:calc((100vh - 390px)*24/14);margin:auto;aspect-ratio:24/14;border-radius:10px;touch-action:manipulation}
 #tools{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 #tools button{border:1px solid var(--line);line-height:1.2;text-align:left}
 #tools small{display:block;font-size:13px;font-weight:400}
 #tools .poor{opacity:.55}
-#ticks{position:relative;height:22px;margin-left:120px;font-size:13px;color:var(--soft)}
+#ticks{position:relative;height:22px;margin-left:140px;font-size:13px;color:var(--soft)}
 #ticks span{position:absolute;white-space:nowrap}
-#rows button{display:flex;width:100%;padding:0;margin-bottom:4px;border:1px solid var(--line);overflow:hidden;text-align:left}
-#rows button.pick{border-color:var(--hot);box-shadow:0 0 0 1px var(--hot)}
-.who{flex:0 0 119px;padding:5px 10px;font-size:14px;line-height:1.2}
+.berth{margin-bottom:6px;border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden}
+.berth.pick{border-color:var(--hot);box-shadow:0 0 0 1px var(--hot)}
+#rows button{display:flex;width:100%;padding:0;border-radius:0;text-align:left}
+.detail{display:flex;flex-wrap:wrap;gap:4px 20px;padding:0 10px;font-size:14px;border-top:1px solid var(--line)}
+.detail:empty{display:none}
+.detail>span{padding:5px 0}
+.times,.cargo-left{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}
+.cargo-left{gap:4px 6px}
+.cargo-left>span:not(.chip):not(:first-child){margin-left:8px}
+.chip.done{background:none;color:var(--soft);font-weight:400;padding:1px 2px}
+.over{color:var(--bad);font-weight:600}
+#log{margin-top:16px}
+table{border-collapse:collapse;width:100%;max-width:640px;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--soft)}
+.who{flex:0 0 139px;padding:5px 10px;font-size:14px;line-height:1.2}
 .who small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
-.track{position:relative;flex:1;align-self:stretch;overflow:hidden;border-left:1px solid var(--line)}
+.track{position:relative;flex:1;min-height:46px;align-self:stretch;overflow:hidden;border-left:1px solid var(--line)}
 .now{position:absolute;top:0;bottom:0;width:2px;background:var(--hot)}
-.slot{border:1px solid var(--sea);position:absolute;top:5px;bottom:5px;border-radius:5px;background:#b9d6e1;overflow:hidden;white-space:nowrap;font-size:13px;line-height:28px;padding-left:6px}
-.slot i{position:absolute;left:0;bottom:0;height:6px;background:var(--sea)}
+.slot{border:1px solid var(--sea);position:absolute;top:4px;bottom:4px;border-radius:5px;background:#b9d6e1;overflow:hidden;white-space:nowrap;font-size:13px;line-height:19px;padding-left:6px}
+.track i{position:absolute;height:5px;border-radius:2px}
+.track .est{bottom:11px;background:var(--sea)}
+.track .took{bottom:5px;background:var(--hot)}
 .slot.late{background:#f5b5a8}
 .slot.ghost{background:#ffd9c7;outline:2px dashed var(--hot);outline-offset:-2px;opacity:.93}
-.slot.ghost i{background:var(--hot)}
 .slot.clash{background:#f5b5a8;outline-color:var(--bad)}
 aside{background:#fff;padding:14px 16px;overflow-y:auto;border-left:1px solid var(--line)}
 .offer{border:1px solid var(--line);border-radius:10px;margin-top:10px;display:grid;grid-template-columns:1fr auto}

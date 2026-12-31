@@ -1,24 +1,31 @@
 {
   const P = window.PortSim, $ = id => document.getElementById(id);
-  const T = 40, HOURS_PER_SECOND = 0.8, DT = 0.05, SAVE = 'port-mvp-1';
+  const T = 40, HOURS_PER_SECOND = 0.8, DT = 0.05, SAVE = 'port-2', OLD_SAVE = 'port-mvp-1';
   const PAINT = { red: '#e0452f', yellow: '#f6bd2d', blue: '#3b62d9', green: '#35a56f' };
-  const BLURB = { berth: 'one more ship at once', crane: 'moves boxes on and off', yard: 'stores 4 boxes', bay: 'trucks boxes in and out' };
+  const BLURB = {
+    berth: 'one more ship at once', crane: 'moves boxes on and off', yard: 'stores 4 boxes', bay: 'trucks boxes in and out',
+    stage: 'holds boxes for the next ship', sorter: 'fills loading blocks early',
+  };
+  const TILE = { crane: '#ff6a2b', bay: '#9aa6a8', sorter: '#8d6bb5' };
+  const MOVER = { crane: '#16252c', bay: '#4a5a61', sorter: '#4d3270' };
   const VIEW_BACK = 12, VIEW_AHEAD = 72, VIEW = VIEW_BACK + VIEW_AHEAD;
   const canvas = $('map'), g = canvas.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const cash = n => (n < 0 ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-GB');
   const stamp = t => `Day ${Math.floor(t / 24) + 1}, ${String(Math.floor(t % 24)).padStart(2, '0')}:00`;
 
-  let s, speed = 0, tool = null, picked = null, hover = null, notice = null, carry = 0, last = 0, confirmUntil = 0;
+  let s, speed = 0, tool = null, picked = null, hover = null, notice = null, carry = 0, last = 0, confirmUntil = 0, painted = 0;
   let seen = new Map(), leaving = [], floats = [], offersKey = '', rowsKey = '';
 
   function load() {
-    try { const old = JSON.parse(localStorage.getItem(SAVE)); if (old?.v === 1) return old; } catch {}
+    for (const key of [SAVE, OLD_SAVE]) {
+      try { const found = P.migrate(JSON.parse(localStorage.getItem(key))); if (found) return found; } catch {}
+    }
     return P.newGame();
   }
   function save() { try { localStorage.setItem(SAVE, JSON.stringify(s)); } catch {} }
 
-  const berths = () => P.of(s, 'berth').sort((a, b) => a.x - b.x);
+  const berths = () => [...P.of(s, 'berth')].sort((a, b) => a.x - b.x);
   const say = (text, bad) => { notice = { text, bad, until: performance.now() + 5000 }; };
 
   function setSpeed(n) {
@@ -31,15 +38,27 @@
     for (const b of $('tools').children) b.classList.toggle('on', b.dataset.tool === tool);
   }
 
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const power = l => l.movers ? plural(l.movers, 'mover') : `${l.slots} boxes`;
+  function describe(b) {
+    const { name, levels } = P.BUILD[b.type], next = P.nextLevel(b);
+    if (levels.length === 1) return `${name}: no upgrades.`;
+    return `${name}, level ${b.level}: ${power(P.level(b))}. ${next ? `Upgrade to ${power(next)} for ${cash(next.cost)}.` : 'Top level.'}`;
+  }
+
   function hint() {
     if (notice && performance.now() < notice.until) return [notice.text, notice.bad];
     if (tool === 'remove') return ['Click something to remove it for half its price. Click again to cancel.'];
+    if (tool === 'upgrade') return [hover && under(hover) ? describe(under(hover)) : 'Click a crane, yard, truck bay, loading block or sorter to upgrade it. Prices are on the map.'];
+    if (tool === 'stage') return ['Click directly below a crane to place its loading block. It needs a sorter to fill it.'];
     if (tool) return [`Click the map to place a ${P.BUILD[tool].name.toLowerCase()}. Esc to stop.`];
-    if (picked) return ['Click a berth on the timeline to book it in. The thick line is roughly how long the work takes.'];
+    if (picked) return ['Click a berth on the timeline to book it in. The dark line is how long the work takes if the port is otherwise quiet.'];
     if (s.money < 0) return ['You are in debt. Finish ships on time to earn your way out; you can still remove things for cash.', true];
     if (!s.stats.served && !s.ships.length) return ['Pick an offer to book your first ship.'];
     if (!s.stats.served && !speed) return ['Your ship is booked. Press 1x to start the clock.'];
     if (!s.ships.length) return ['Nothing booked. Pick an offer.'];
+    if (hover && under(hover) && under(hover).type !== 'berth') return [describe(under(hover))];
+    if (P.of(s, 'stage').length && !P.of(s, 'sorter').length) return ['Loading blocks need a sorter to fill them.', true];
     return [''];
   }
 
@@ -75,14 +94,35 @@
   }
 
   const pct = t => (t - s.time + VIEW_BACK) / VIEW * 100;
-  const slot = (from, to, work, text, cls) =>
-    `<div class="slot ${cls}" style="left:${pct(from)}%;width:${(to - from) / VIEW * 100}%">${text}${work ? `<i style="width:${Math.min(100, work / (to - from) * 100)}%"></i>` : ''}</div>`;
+  const wide = h => h / VIEW * 100;
+  const bar = (cls, from, hours) => Number.isFinite(hours) ? `<i class="${cls}" style="left:${pct(from)}%;width:${wide(hours)}%"></i>` : '';
+  const slot = (start, to, text, cls, from = Math.max(start, s.time - VIEW_BACK)) => `<div class="slot ${cls}" style="left:${pct(from)}%;width:${wide(to - from)}%">${text}</div>`;
+  const hours = h => h == null ? 'unknown' : `${h < 9.95 ? h.toFixed(1) : Math.round(h)}h`;
+
+  function left(order, now) {
+    return P.COLOURS.filter(c => order[c]).map(c => now[c]
+      ? `<span class="chip" style="background:${PAINT[c]};color:${c === 'blue' ? '#fff' : '#16252c'}">${now[c]} of ${order[c]} ${c}</span>`
+      : `<span class="chip done">${c} done</span>`).join('');
+  }
+
+  function shipDetail(ship) {
+    const took = s.time - ship.arrival;
+    const over = took > ship.window;
+    const times = `<span class="times"><b>${ship.name}</b>
+      <span>Booked <b>${ship.window}h</b></span>
+      <span>Estimate <b>${hours(ship.estimate)}</b></span>
+      <span class="${over ? 'over' : ''}">So far <b>${hours(took)}</b></span>
+      ${over ? `<span class="over">Late fee <b>${cash(P.lateFee(s, ship))}</b></span>` : ''}</span>`;
+    const { busy, total } = P.moversAt(s, ship), why = busy < total && P.holdUp(s, ship);
+    return `${times}<span class="cargo-left"><span>To unload</span>${left(ship.orderIn, ship.cargoIn)}<span>To load</span>${left(ship.orderOut, ship.cargoOut)}
+      <span class="${why ? 'over' : ''}">${busy} of ${plural(total, 'mover')} busy${why ? ', ' + why : ''}</span></span>`;
+  }
 
   function drawTimeline() {
     const list = berths(), key = list.map(b => b.id).join();
     if (key !== rowsKey) {
       rowsKey = key;
-      $('rows').innerHTML = list.map((b, i) => `<button data-berth="${b.id}"><span class="who">Berth ${i + 1}<small></small></span><span class="track"></span></button>`).join('');
+      $('rows').innerHTML = list.map((b, i) => `<div class="berth"><button data-berth="${b.id}"><span class="who">Berth ${i + 1}<small></small></span><span class="track"></span></button><div class="detail"></div></div>`).join('');
     }
     let ticks = '';
     for (let d = Math.ceil((s.time - VIEW_BACK) / 12) * 12; d < s.time + VIEW_AHEAD - 4; d += 12)
@@ -90,25 +130,35 @@
     $('ticks').innerHTML = ticks;
     const offer = s.offers.find(o => o.id === picked);
     list.forEach((b, i) => {
-      const row = $('rows').children[i], cranes = P.cranesAt(s, b).length;
-      row.classList.toggle('pick', !!offer && cranes > 0);
-      row.querySelector('small').textContent = cranes ? `${cranes} crane${cranes > 1 ? 's' : ''}` : 'Needs a crane';
-      let html = s.ships.filter(o => o.berth === b.id).map(o => {
-        const late = s.time > P.due(o);
-        return slot(o.arrival, Math.max(P.due(o), late ? s.time : 0), o.state === 'booked' ? P.estimate(s, o, b) : 0, o.name, late ? 'late' : '');
+      const row = $('rows').children[i], cranes = P.cranesAt(s, b);
+      row.classList.toggle('pick', !!offer && cranes.length > 0);
+      row.querySelector('small').textContent = cranes.length ? `${plural(cranes.length, 'crane')}, ${plural(cranes.reduce((n, c) => n + c.carriers.length, 0), 'mover')}` : 'Needs a crane';
+      const mine = s.ships.filter(o => o.berth === b.id);
+      let html = mine.map(o => {
+        const late = s.time > P.due(o), docked = o.state === 'working';
+        return slot(o.arrival, Math.max(P.due(o), late ? s.time : 0), o.name, late ? 'late' : '')
+          + bar('est', docked ? o.berthed : o.state === 'waiting' ? s.time : o.arrival, docked ? o.estimate ?? NaN : P.estimate(s, o, b))
+          + (o.state === 'booked' ? '' : bar('took', o.arrival, s.time - o.arrival));
       }).join('');
-      if (offer && cranes) {
+      if (offer && cranes.length) {
         const work = P.estimate(s, offer, b), clash = P.clashes(s, offer, b.id).length;
-        html += slot(offer.arrival, P.due(offer), work, clash ? 'Overlaps' : work > offer.window ? 'Too slow' : 'Book here', 'ghost' + (clash || work > offer.window ? ' clash' : ''));
+        const slow = work > offer.window;
+        html += slot(offer.arrival, P.due(offer), clash ? 'Overlaps' : slow ? 'Too slow' : `Book, ${hours(work)} work`, 'ghost' + (clash || slow ? ' clash' : '')) + bar('est', offer.arrival, work);
       }
-      row.lastChild.innerHTML = html + `<div class="now" style="left:${VIEW_BACK / VIEW * 100}%"></div>`;
+      row.querySelector('.track').innerHTML = html + `<div class="now" style="left:${wide(VIEW_BACK)}%"></div>`;
+      const docked = mine.find(o => o.state === 'working'), waiting = mine.filter(o => o.state === 'waiting');
+      row.querySelector('.detail').innerHTML = (docked ? shipDetail(docked) : '')
+        + waiting.map(o => `<span class="over">${o.name} has waited ${hours(s.time - o.arrival)} of its ${o.window}h at anchor</span>`).join('');
     });
+    $('log').hidden = !s.log.length;
+    $('left').innerHTML = s.log.map(o => `<tr><td>${o.name}</td><td>${o.window}h</td><td>${hours(o.estimate)}</td>
+      <td class="${o.took > o.window ? 'over' : ''}">${hours(o.took)}${o.waited > 0.5 ? ` <small>(${hours(o.waited)} waiting)</small>` : ''}</td><td>${cash(o.pay - o.fee)}</td></tr>`).join('');
   }
 
   function drawPanels() {
     $('money').textContent = cash(s.money);
     $('money').classList.toggle('debt', s.money < 0);
-    $('upkeep').textContent = `${cash(s.buildings.reduce((n, b) => n + P.BUILD[b.type].upkeep, 0))} a day to run`;
+    $('upkeep').textContent = `${cash(P.dailyCost(s))} a day to run`;
     $('clock').textContent = stamp(s.time);
     $('served').textContent = `${s.stats.served} ships, ${s.stats.onTime} on time`;
     $('space').textContent = `${Math.max(0, P.freeSlots(s))} of ${P.capacity(s)}`;
@@ -129,7 +179,7 @@
   };
 
   function drawShip(ship, x, y) {
-    const n = ship.moves, size = n <= 24 ? 12 : 8, len = Math.min(152, 84 + n * 2.2);
+    const n = ship.moves, size = n <= 24 ? 12 : n <= 50 ? 8 : n <= 90 ? 6 : 4, gap = size > 6 ? 2 : 1, len = Math.min(152, 84 + n * 2.2);
     const l = x + (160 - len) / 2, top = y + 10, h = 58;
     g.beginPath();
     g.moveTo(l + 8, top); g.lineTo(l + len - 24, top);
@@ -139,12 +189,16 @@
     g.fillStyle = '#16252c'; g.fill();
     box(l + 4, top + 12, 9, h - 24, 2, '#fff');
     const cells = P.COLOURS.flatMap(c => [...Array(ship.cargoIn[c]).fill([c, 1]), ...Array(ship.cargoOut[c]).fill([c, 0])]).sort((a, b) => b[1] - a[1]);
-    const cols = Math.max(1, Math.floor((len - 38) / (size + 2)));
+    const cols = Math.max(1, Math.floor((len - 38) / (size + gap)));
     cells.forEach(([c, solid], i) => {
-      const bx = l + 18 + (i % cols) * (size + 2), by = top + 6 + Math.floor(i / cols) * (size + 2);
+      const bx = l + 18 + (i % cols) * (size + gap), by = top + 6 + Math.floor(i / cols) * (size + gap);
       if (solid) return box(bx, by, size, size, 1.5, PAINT[c]);
       g.strokeStyle = PAINT[c]; g.lineWidth = 1.5; g.strokeRect(bx + 1, by + 1, size - 2, size - 2);
     });
+  }
+
+  function pips(b, x, y) {
+    for (let i = 0; i < b.level; i++) box(x + 20 - b.level * 4 + i * 8, y - 2, 6, 3, 1, '#fff');
   }
 
   function drawMap(dt) {
@@ -167,12 +221,14 @@
     for (const b of s.buildings) {
       const x = b.x * T, y = b.y * T;
       g.globalAlpha = b.closing ? 0.45 : 1;
-      if (b.type === 'berth') { box(x + 2, y + 6, 156, 72, 8, '#2f86a8'); text(`Berth ${berths().indexOf(b) + 1}`, x + 80, y + 47, '#cfe8f1'); }
-      if (b.type === 'yard') {
-        box(x + 1, y + 1, 38, 38, 4, '#fff');
-        b.boxes.forEach((c, i) => box(x + 4 + (i % 2) * 17, y + 4 + (i >> 1) * 17, 15, 15, 2, PAINT[c]));
+      if (b.type === 'berth') { box(x + 2, y + 6, 156, 72, 8, '#2f86a8'); text(`Berth ${berths().indexOf(b) + 1}`, x + 80, y + 26, '#cfe8f1'); }
+      if (b.boxes) {
+        box(x + 1, y + 1, 38, 38, 4, b.type === 'yard' ? '#fff' : '#ffd9c7');
+        const n = Math.sqrt(P.level(b).slots), pitch = 34 / n;
+        b.boxes.forEach((o, i) => box(x + 3.5 + (i % n) * pitch, y + 3.5 + Math.floor(i / n) * pitch, pitch - 1.5, pitch - 1.5, 2, PAINT[o.colour || o]));
       }
-      if (b.type === 'bay') { box(x + 1, y + 1, 38, 38, 4, '#9aa6a8'); box(x + 5, y + 46, 20, 16, 2, '#dfe3df'); box(x + 27, y + 47, 9, 14, 3, '#ff6a2b'); }
+      if (b.type === 'bay') { box(x + 5, y + 46, 20, 16, 2, '#dfe3df'); box(x + 27, y + 47, 9, 14, 3, '#ff6a2b'); }
+      if (b.type === 'bay' || b.type === 'sorter') { box(x + 1, y + 1, 38, 38, 4, TILE[b.type]); pips(b, x, y + 36); }
       g.globalAlpha = 1;
     }
 
@@ -193,21 +249,30 @@
     for (const at of seen.values()) {
       const { ship } = at, left = P.due(ship) - s.time;
       if (ship.state !== 'working') { text(ship.name, at.x + 80, at.y + 84, '#fff', 13); continue; }
-      const status = P.shipStatus(s, ship);
-      text(`${ship.name}, ${left >= 0 ? Math.ceil(left) + 'h left' : 'late -' + cash(P.lateFee(s, ship))}`, at.x + 80, at.y - (status === 'Working' ? 4 : 20), left >= 0 ? '#fff' : '#ffc3b3', 15, 800);
-      if (status !== 'Working') text(status, at.x + 80, at.y - 3, '#ffe08a', 14);
+      const { busy, total } = P.moversAt(s, ship), why = busy < total / 2 && P.holdUp(s, ship);
+      text(`${ship.name}, ${left >= 0 ? Math.ceil(left) + 'h left' : 'late -' + cash(P.lateFee(s, ship))}`, at.x + 80, at.y - (why ? 20 : 4), left >= 0 ? '#fff' : '#ffc3b3', 15, 800);
+      if (why) text(why[0].toUpperCase() + why.slice(1), at.x + 80, at.y - 3, '#ffe08a', 14);
     }
 
     for (const b of s.buildings) if (b.type === 'crane') {
       const x = b.x * T, y = b.y * T;
       g.globalAlpha = b.closing ? 0.45 : 1;
-      box(x + 5, y + 8, 30, 26, 3, '#ff6a2b'); box(x + 16, y - 38, 8, 64, 2, '#ff6a2b'); box(x + 11, y - 40, 18, 6, 2, '#b8400f');
+      box(x + 5, y + 8, 30, 26, 3, '#ff6a2b'); box(x + 16, y - 38, 8, 64, 2, '#ff6a2b'); box(x + 11, y - 40, 18, 6, 2, '#b8400f'); pips(b, x, y + 32);
       g.globalAlpha = 1;
     }
-    for (const b of s.buildings) if (b.carrier) {
-      const x = b.carrier.x * T, y = b.carrier.y * T;
-      box(x + 9, y + 9, 22, 22, 5, '#16252c');
-      if (b.carrier.box) box(x + 13, y + 13, 14, 14, 2, PAINT[b.carrier.box]);
+    for (const b of s.buildings) if (b.carriers) {
+      const n = b.carriers.length, size = n === 1 ? 22 : n === 2 ? 17 : 14;
+      b.carriers.forEach((c, i) => {
+        const x = c.x * T + 20 + (n === 1 ? 0 : i % 2 ? 9 : -9) - size / 2, y = c.y * T + 20 + (n < 4 ? 0 : i > 1 ? 9 : -9) - size / 2;
+        box(x, y, size, size, 4, MOVER[b.type]);
+        if (c.box) box(x + 3, y + 3, size - 6, size - 6, 2, PAINT[c.box]);
+      });
+    }
+    if (tool === 'upgrade') for (const b of s.buildings) {
+      const next = P.nextLevel(b);
+      if (!next || b.closing) continue;
+      box(b.x * T + 1, b.y * T + 11, 38, 18, 4, s.money >= next.cost ? '#1c6b45' : '#55666e');
+      text('$' + next.cost, b.x * T + 20, b.y * T + 25, '#fff', 13, 800);
     }
 
     if (hover && P.BUILD[tool]) {
@@ -216,9 +281,9 @@
       box(hover.x * T, hover.y * T, w * T, h * T, 5, P.canPlace(s, tool, hover.x, hover.y) ? '#c62f1d' : '#35a56f');
       g.globalAlpha = 1;
     }
-    if (hover && tool === 'remove') {
+    if (hover && (tool === 'remove' || tool === 'upgrade')) {
       const b = under(hover);
-      if (b) { g.strokeStyle = '#c62f1d'; g.lineWidth = 3; g.strokeRect(b.x * T, b.y * T, (b.type === 'berth' ? 4 : 1) * T, (b.type === 'berth' ? 2 : 1) * T); }
+      if (b) { g.strokeStyle = tool === 'remove' ? '#c62f1d' : '#16252c'; g.lineWidth = 3; g.strokeRect(b.x * T, b.y * T, (b.type === 'berth' ? 4 : 1) * T, (b.type === 'berth' ? 2 : 1) * T); }
     }
     floats = floats.filter(f => (f.age += dt) < 2.5);
     for (const f of floats) { g.globalAlpha = Math.min(1, 2.5 - f.age); text(f.text, f.x, f.y - (still ? 0 : f.age * 16), f.bad ? '#ffc3b3' : '#fff', 24, 800); g.globalAlpha = 1; }
@@ -237,11 +302,11 @@
     const p = tile(e), b = under(p);
     if (picked && b?.type === 'berth') return book(b);
     if (!tool) return;
-    const err = tool === 'remove' ? (b ? P.demolish(s, b.id) : 'Nothing there') : P.build(s, tool, p.x, p.y);
+    const err = tool === 'upgrade' ? (b ? P.upgrade(s, b.id) : 'Nothing there') : tool === 'remove' ? (b ? P.demolish(s, b.id) : 'Nothing there') : P.build(s, tool, p.x, p.y);
     if (err) say(err, true); else save();
   });
-  $('tools').innerHTML = ['berth', 'crane', 'yard', 'bay'].map(t =>
-    `<button data-tool="${t}">${P.BUILD[t].name} ${cash(P.BUILD[t].cost)}<small>${BLURB[t]}</small></button>`).join('') + '<button data-tool="remove">Remove<small>half price back</small></button>';
+  $('tools').innerHTML = ['berth', 'crane', 'yard', 'bay', 'stage', 'sorter'].map(t =>
+    `<button data-tool="${t}">${P.BUILD[t].name} ${cash(P.BUILD[t].cost)}<small>${BLURB[t]}</small></button>`).join('') + '<button data-tool="upgrade">Upgrade<small>more movers or room</small></button><button data-tool="remove">Remove<small>half price back</small></button>';
   $('tools').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTool(b.dataset.tool); });
   $('speeds').addEventListener('click', e => { if (e.target.dataset.speed) setSpeed(+e.target.dataset.speed); });
   $('offers').addEventListener('click', e => {
@@ -253,6 +318,7 @@
     const row = e.target.closest('[data-berth]');
     if (row && picked) book(s.buildings.find(b => b.id === +row.dataset.berth));
   });
+  addEventListener('click', () => { painted = 0; });
   $('restart').addEventListener('click', () => {
     if (performance.now() > confirmUntil) { confirmUntil = performance.now() + 3000; return; }
     confirmUntil = 0; seen.clear(); leaving = []; floats = []; picked = null; notice = null;
@@ -280,13 +346,13 @@
       floats.push({ text: `${e.pay >= e.fee ? '+' : ''}${cash(e.pay - e.fee)}`, x: (b.x + 2) * T, y: 120, age: 0, bad: e.fee > 0 });
       say(e.fee ? `${e.name} left late: ${cash(e.pay)} minus ${cash(e.fee)} in fees.` : `${e.name} left on time: ${cash(e.pay)}.`, e.fee > 0);
     }
-    drawPanels();
+    if (now - painted > 100) { painted = now; drawPanels(); }
     drawMap(dt);
     requestAnimationFrame(frame);
   }
 
   function start(data) {
-    s = data?.v === 1 ? data : load();
+    s = P.migrate(data) || load();
     setSpeed(0);
     requestAnimationFrame(t => { last = t; frame(t); });
   }

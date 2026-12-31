@@ -2,6 +2,27 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.2.0] - Unreleased
+
+### Added
+
+- Upgrades for cranes, truck bays and sorters: 1, 2, then 4 movers
+- Upgrades for yards and loading blocks: 4, 9, then 16 boxes
+- Loading blocks, which attach below a crane and hold boxes for the next ship
+- Sorters, which fill loading blocks from the yard up to 24 hours before a ship arrives
+- For each docked ship: hours booked, estimated and taken so far, and boxes left of each colour
+- What is holding a ship up: how many movers are busy, and whether the yard is full or a colour is missing
+- A "Recently left" table comparing booked, estimated and actual times
+- Ships of up to 160 boxes later in the game (was 60)
+
+### Changed
+
+- The work estimate now comes from running the ship through a copy of your port, so it counts trucks, yard space and upgrades. It stays visible after the ship docks
+- Ships over 40 boxes get less time per box than before
+- The game runs much faster with a large port
+
+Saves from 0.1.0 carry on in this version. Going back to 0.1.0 picks up the old save as it was before upgrading.
+
 ## [0.1.0] - 2026-12-31
 
 The first playable version.
@@ -17,4 +38,5 @@ The first playable version.
 - Pause, 1x, 2x and 5x speed
 - Saving in the browser
 
+[0.2.0]: https://github.com/clincha/Port/releases/tag/v0.2.0
 [0.1.0]: https://github.com/clincha/Port/releases/tag/v0.1.0

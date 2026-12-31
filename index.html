@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Port</title>
-<meta name="claude:search" content="A top-down 2D container port tycoon game. The player books ships onto a berth timeline, builds berths, cranes, yards and truck bays on a grid, and earns money by turning ships around before late fees start. Minimal flat look with a blue sea, pale land and coloured boxes. A management or logistics sim in the spirit of Mini Metro and Transport Tycoon.">
+<meta name="claude:search" content="A top-down 2D container port tycoon game. The player books ships onto a berth timeline, builds and upgrades berths, cranes, yards, truck bays, loading blocks and sorters on a grid, and earns money by turning ships around before late fees start. Minimal flat look with a blue sea, pale land and coloured boxes. A management or logistics sim in the spirit of Mini Metro and Transport Tycoon.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>Port</h1>
+  <h1>Port <small>v0.2.0</small></h1>
   <div class="stat"><b id="money"></b><span id="upkeep"></span></div>
   <div class="stat"><b id="clock"></b><span id="served"></span></div>
   <div class="stat"><b id="space"></b><span>yard spaces free</span></div>
@@ -25,6 +25,10 @@
     <div class="scroll"><canvas id="map" aria-label="Port map"></canvas></div>
     <div id="tools" role="group" aria-label="Build"></div>
     <div id="timeline"><div id="ticks"></div><div id="rows"></div></div>
+    <div id="log" hidden>
+      <h2>Recently left</h2>
+      <table><thead><tr><th>Ship</th><th>Booked</th><th>Estimate</th><th>Took</th><th>Earned</th></tr></thead><tbody id="left"></tbody></table>
+    </div>
   </section>
   <aside>
     <h2>Offers</h2>

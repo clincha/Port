@@ -8,6 +8,8 @@ Open `index.html` in a browser. There is no build step or engine.
 - `ui.js`: drawing and input.
 - `sim.test.js`: bots play full games to check balance and catch deadlocks. Run `node --test`, or `V=1 node --test` to see how each game went.
 
+To retake the documentation screenshots, run `node docs/screenshots.js <version>`. It needs Playwright.
+
 ## Docs
 
 - [Features](docs/features.md), with screenshots
