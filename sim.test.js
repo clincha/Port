@@ -33,14 +33,15 @@ function expand(s) {
   const want = P.freeSlots(s) < P.capacity(s) * 0.3 || n('yard') < berths * 5 ? 'yard'
     : n('crane') < berths * 2 ? 'crane' : n('bay') < berths * 1.5 ? 'bay' : n('crane') < berths * 3 ? 'crane' : 'berth';
   if (berths >= 4) {
-    const ready = s.buildings.filter(b => P.nextLevel(b) && s.money > P.nextLevel(b).cost + 400);
-    const [pick] = ready.sort((a, b) => a.level - b.level || P.nextLevel(a).cost - P.nextLevel(b).cost);
+    const ready = s.buildings.flatMap(b => ['speed', 'capacity'].map(track => ({ b, track, next: P.nextLevel(b, track) })))
+      .filter(o => o.next && s.money > o.next.cost + 400);
+    const [pick] = ready.sort((a, b) => a.b.speed + a.b.capacity - b.b.speed - b.b.capacity || a.next.cost - b.next.cost);
     if (n('sorter') < berths / 2 && s.money > 900) return place(s, 'sorter');
     if (n('stage') < n('crane') && s.money > 600) {
       const crane = P.of(s, 'crane').find(c => !P.canPlace(s, 'stage', c.x, P.QUAY + 1));
       if (crane) return P.build(s, 'stage', crane.x, P.QUAY + 1);
     }
-    if (pick) return P.upgrade(s, pick.id);
+    if (pick) return P.upgrade(s, pick.b.id, pick.track);
   }
   if (s.money >= P.BUILD[want].cost + 200) place(s, want);
 }
@@ -71,7 +72,7 @@ test('a sensible player grows and never deadlocks', () => {
   for (let seed = 1; seed <= 20; seed++) {
     const { s, daily } = play(seed, 60);
     assert.ok(s.stats.built > 1500, `seed ${seed} built ${s.stats.built}`);
-    if (process.env.V) console.log(seed, JSON.stringify(s.stats), Object.keys(P.BUILD).map(t => t + P.of(s, t).length + '/' + P.of(s, t).reduce((m, b) => m + b.level, 0)).join(' '), daily.filter((_, i) => i % 4 === 0).join(' '));
+    if (process.env.V) console.log(seed, JSON.stringify(s.stats), Object.keys(P.BUILD).map(t => t + P.of(s, t).length + '/' + P.of(s, t).reduce((m, b) => m + b.speed + b.capacity - 1, 0)).join(' '), daily.filter((_, i) => i % 4 === 0).join(' '));
   }
 });
 
@@ -132,19 +133,23 @@ test('the work estimate shown on the timeline is close to reality', () => {
   assert.ok(mean > 0.75 && mean < 1.25, `mean ${mean}`);
 });
 
-test('upgrades add movers and room, cost money and count towards the refund', () => {
+test('upgrades follow separate speed and capacity paths', () => {
   const s = P.newGame(1), [crane] = P.of(s, 'crane'), [yard] = P.of(s, 'yard');
-  assert.match(P.upgrade(s, crane.id), /Costs/);
+  assert.match(P.upgrade(s, crane.id, 'capacity'), /Costs/);
   s.money = 1e5;
-  assert.equal(P.upgrade(s, crane.id), null);
-  assert.equal(P.upgrade(s, crane.id), null);
+  assert.equal(P.upgrade(s, crane.id, 'capacity'), null);
+  assert.equal(P.upgrade(s, crane.id, 'capacity'), null);
   assert.equal(crane.carriers.length, 4);
-  assert.match(P.upgrade(s, crane.id), /top level/);
+  assert.equal(P.level(crane).speed, 1);
+  assert.match(P.upgrade(s, crane.id, 'capacity'), /top capacity/);
+  assert.equal(P.upgrade(s, crane.id, 'speed'), null);
+  assert.equal(P.level(crane).speed, 1.5);
+  assert.equal(P.worth(crane), 600 + 700 + 1600 + 500);
   const room = P.capacity(s);
-  assert.equal(P.upgrade(s, yard.id), null);
+  assert.equal(P.upgrade(s, yard.id, 'capacity'), null);
   assert.equal(P.capacity(s), room + 5);
-  assert.match(P.upgrade(s, P.of(s, 'berth')[0].id), /no upgrades/);
-  assert.equal(P.worth(yard), 400);
+  assert.match(P.upgrade(s, yard.id, 'speed'), /no speed/);
+  assert.match(P.upgrade(s, P.of(s, 'berth')[0].id, 'speed'), /no speed/);
 });
 
 function turnaround(seed, setup) {
@@ -163,7 +168,7 @@ function turnaround(seed, setup) {
   while (s.ships.length) { P.step(s, DT); boxes(s); }
   return { took: s.time - offer.arrival, guess };
 }
-const all = (s, type) => P.of(s, type).forEach(b => P.upgrade(s, b.id));
+const all = (s, type, track = 'capacity') => P.of(s, type).forEach(b => P.upgrade(s, b.id, track));
 const mean = f => { let n = 0; for (let seed = 1; seed <= 40; seed++) n += f(seed); return n / 40; };
 
 test('each upgrade makes a busy berth faster', () => {
@@ -174,6 +179,7 @@ test('each upgrade makes a busy berth faster', () => {
     blocks: s => { blocks(s); sorters(s); },
     bigBlocks: s => { blocks(s); sorters(s); all(s, 'stage'); all(s, 'sorter'); },
     movers2: s => { all(s, 'crane'); all(s, 'bay'); all(s, 'yard'); },
+    speed2: s => { all(s, 'crane', 'speed'); all(s, 'bay', 'speed'); },
     movers4: s => { for (let i = 0; i < 2; i++) { all(s, 'crane'); all(s, 'bay'); all(s, 'yard'); } },
   };
   const took = {};
@@ -187,12 +193,56 @@ test('each upgrade makes a busy berth faster', () => {
   assert.ok(took.bigBlocks < took.blocks);
   assert.ok(took.movers2 < took.base * 0.8);
   assert.ok(took.movers4 < took.movers2);
+  assert.ok(took.speed2 < took.base * 0.9);
 });
 
-test('a v0.1.0 save carries on', () => {
-  const old = JSON.parse(require('node:fs').readFileSync(__dirname + '/fixtures/save-v0.1.0.json'));
-  const s = P.migrate(old);
+for (const version of ['0.1.0', '0.2.0']) test(`a v${version} save carries on`, () => {
+  const s = P.migrate(JSON.parse(require('node:fs').readFileSync(`${__dirname}/fixtures/save-v${version}.json`)));
   for (let i = 0; i < 4000; i++) { P.step(s, DT); boxes(s); }
   assert.equal(s.ships.filter(o => o.state !== 'booked').length, 0);
   assert.equal(P.migrate({ v: 99 }), null);
+});
+
+function autoPort(seed, auto, days = 20) {
+  const s = P.migrate(JSON.parse(require('node:fs').readFileSync(`${__dirname}/fixtures/save-v0.2.0.json`)));
+  Object.assign(s, { seed, ships: [], offers: [], log: [], money: 5000 });
+  for (const b of s.buildings) {
+    if (b.boxes) Object.assign(b, { boxes: [], reservedIn: 0 });
+    if (b.reservedOut) b.reservedOut = Object.fromEntries(P.COLOURS.map(c => [c, 0]));
+    for (const c of b.carriers || []) Object.assign(c, { x: b.x, y: b.y, box: null, task: null, wait: 0 });
+  }
+  Object.assign(s.stats, { served: 60, onTime: 0, fees: 0 });
+  Object.assign(s.auto, { on: true }, auto);
+  for (let i = 0; i < days * 24 / DT; i++) { P.step(s, DT); if (i % 50 === 0) boxes(s); }
+  return { s, served: s.stats.served - 60, onTime: s.stats.onTime / (s.stats.served - 60) };
+}
+
+test('the auto-booker keeps a port busy and mostly on time in every mode', () => {
+  for (const auto of [{ mode: 'estimated' }, { mode: 'actual' }, { mode: 'fixed', fixed: 24 }]) {
+    let served = 0, onTime = 0, money = 0;
+    for (let seed = 1; seed <= 3; seed++) {
+      const run = autoPort(seed, auto);
+      served += run.served / 3; onTime += run.onTime / 3; money += run.s.money / 3;
+    }
+    if (process.env.V) console.log(JSON.stringify(auto), 'served', served.toFixed(1), 'on time', onTime.toFixed(2), 'money', Math.round(money));
+    assert.ok(served > 10 && onTime > 0.8);
+  }
+});
+
+test('the auto-booker never plans two ships into the same hours, and does nothing when off', () => {
+  for (const mode of ['estimated', 'actual', 'fixed']) {
+    const s = autoPort(3, { mode }, 5).s;
+    for (const berth of P.of(s, 'berth')) {
+      const booked = P.plan(s, berth).filter(o => o.ship.state === 'booked');
+      for (let i = 1; i < booked.length; i++) assert.ok(booked[i].start >= booked[i - 1].end - 0.01);
+    }
+  }
+  assert.equal(autoPort(3, { on: false }, 5).served, 0);
+});
+
+test('the actual setting learns from recent ships', () => {
+  const s = P.newGame(1);
+  assert.equal(P.pace(s), 1);
+  s.log = [{ estimate: 10, took: 22, waited: 2 }, { estimate: 10, took: 10, waited: 0 }, { estimate: null, took: 90, waited: 0 }];
+  assert.equal(P.pace(s), 1.5);
 });

@@ -1,23 +1,39 @@
 # Features
 
-What the game does as of v0.2.0. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.1.0](https://github.com/clincha/Port/blob/v0.1.0/docs/features.md).
+What the game does as of v0.3.0. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.1.0](https://github.com/clincha/Port/blob/v0.1.0/docs/features.md).
 
 ## Booking ships
 
-![Booking an offer](images/v0.2.0/booking.png)
+![Booking an offer](images/v0.3.0/booking.png)
 
 Pick an offer on the right, then click a berth on the timeline.
 
 - The block is the ship's slot: when it arrives and how long it may stay.
 - The dark line is the estimate. The game runs the ship through a copy of your port with nothing else going on, so a busy port will take longer. If the work doesn't fit, the block says "Too slow".
-- Overlaps are allowed but marked in red. The second ship waits at anchor, and its slot runs down while it does.
+- If the work is expected to clash with another ship, the block says "Overlaps". You can still book it. The second ship waits at anchor, and its slot runs down while it does.
 - Past the end of its slot, a ship charges its late fee every hour, up to 125% of what it pays.
 
 Offers grow as you serve more ships, up to 160 boxes. They disappear 3 hours before arrival.
 
+## Auto-booking
+
+![Auto-booker settings](images/v0.3.0/auto-booker.png)
+
+Tick "Auto-book ships" and the game books offers for you. It only takes a ship if a berth is free when the ship arrives, the work won't run into the next ship, and it should leave on time. If several berths suit, it picks the quickest. You can still book by hand.
+
+"Reserve berth time by" sets how long it keeps the berth for each ship:
+
+- **Estimated**: the estimated work time. Fits in the most ships, but a busy port can run over.
+- **Actual**: the estimate multiplied by how your last 6 ships really went. If they took 1.2 times as long as estimated, it reserves 1.2 times the estimate.
+- **Fixed**: the same number of hours for every ship. Ships that need longer are skipped.
+
+"Gap between ships" adds spare hours between one ship and the next.
+
+While it is on, the darker part of each block on the timeline is the reserved time.
+
 ## Following a ship
 
-![Ships on the timeline](images/v0.2.0/ships.png)
+![Ships on the timeline](images/v0.3.0/ships.png)
 
 Each docked ship shows:
 
@@ -29,7 +45,7 @@ Each docked ship shows:
 
 ## Running the port
 
-![A busy port](images/v0.2.0/busy-port.png)
+![A busy port](images/v0.3.0/busy-port.png)
 
 - **Cranes** move boxes between the ship and the yard. The black movers do the driving, so a closer yard is faster.
 - **Trucks** bring in colours your booked ships are short of, up to 18 hours early, and take away colours nobody has booked. Each trip costs $10. A ship that drops off red before another collects red saves you those trips.
@@ -39,27 +55,35 @@ If the yard fills up, trucks clear space by taking away boxes that no docked shi
 
 ## Building and upgrading
 
-![Upgrading](images/v0.2.0/upgrading.png)
+![Upgrading](images/v0.3.0/upgrading.png)
 
-Choose Upgrade and the map shows the price of each upgrade. White dots show the level.
-
-| Building | Where | Level 1 | Level 2 | Level 3 |
+| Building | Cost | Per day | Where | What it does |
 | --- | --- | --- | --- | --- |
-| Berth | Against the quay | $1,200, 1 ship, up to 4 cranes | | |
-| Crane | Quay edge, below a berth | $600, 1 mover | +$700, 2 movers | +$1,600, 4 movers |
-| Yard | Between quay and road | $150, 4 boxes | +$250, 9 boxes | +$400, 16 boxes |
-| Truck bay | Beside the road | $400, 1 mover | +$500, 2 movers | +$1,100, 4 movers |
-| Loading block | Directly below a crane | $200, 4 boxes | +$250, 9 boxes | +$400, 16 boxes |
-| Sorter | Between quay and road | $500, 1 mover | +$500, 2 movers | +$1,100, 4 movers |
+| Berth | $1,200 | $60 | Against the quay | Room for one ship and up to 4 cranes |
+| Crane | $600 | $40 | Quay edge, below a berth | One mover between ship and yard |
+| Yard | $150 | $5 | Between quay and road | Stores 4 boxes |
+| Truck bay | $400 | $25 | Beside the road | One mover between yard and road |
+| Loading block | $200 | $5 | Directly below a crane | Holds 4 boxes for the next ship |
+| Sorter | $500 | $25 | Between quay and road | One mover from yard to loading blocks |
 
-Daily running costs, by level:
+Upgrades come in two paths. You can mix them on one building. Choose a path and the map shows the prices.
 
-| Building | Level 1 | Level 2 | Level 3 |
-| --- | --- | --- | --- |
-| Berth | $60 | | |
-| Crane | $40 | $70 | $120 |
-| Yard, loading block | $5 | $8 | $12 |
-| Truck bay, sorter | $25 | $45 | $80 |
+**Speed** makes movers drive and lift faster. It costs little to run.
+
+| Building | 1.5x | 2.25x |
+| --- | --- | --- |
+| Crane | $500, +$5 a day | $1,100, +$15 a day |
+| Truck bay, sorter | $350, +$5 a day | $750, +$10 a day |
+
+**Capacity** adds movers or room. It does more for a busy berth, but costs more to run.
+
+| Building | First | Second |
+| --- | --- | --- |
+| Crane | $700 for 2 movers, +$30 a day | $1,600 for 4 movers, +$80 a day |
+| Truck bay, sorter | $500 for 2 movers, +$20 a day | $1,100 for 4 movers, +$55 a day |
+| Yard, loading block | $250 for 9 boxes, +$3 a day | $400 for 16 boxes, +$7 a day |
+
+The daily costs are the total added at that step, not on top of the step before. On the map, white squares are capacity upgrades and yellow arrows are speed upgrades.
 
 Removing a building pays back half of everything spent on it, once it has finished its work or emptied. You always keep at least one berth, crane, yard and truck bay.
 
