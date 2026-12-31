@@ -2,7 +2,7 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-31
 
 ### Added
 
