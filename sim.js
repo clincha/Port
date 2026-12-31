@@ -87,13 +87,15 @@
         delete b.level;
       }
     }
-    return s?.v === 3 ? s : null;
+    if (s?.v !== 3) return null;
+    for (const y of s.buildings) if (y.type === 'yard') y.ready = Object.fromEntries(COLOURS.map(c => [c, y.boxes.filter(b => b === c).length - y.reservedOut[c]]));
+    return s;
   }
 
   function add(s, type, x, y) {
     const b = { id: s.nextId++, type, x, y, speed: 1, capacity: 1 };
     if (level(b).slots) Object.assign(b, { boxes: [], reservedIn: 0 });
-    if (type === 'yard') b.reservedOut = zero();
+    if (type === 'yard') Object.assign(b, { reservedOut: zero(), ready: zero() });
     if (level(b).movers) b.carriers = [];
     crew(b);
     s.buildings.push(b);
@@ -124,7 +126,7 @@
   function index(s) {
     let found = indexes.get(s.buildings);
     if (found?.size !== s.buildings.length) {
-      found = { size: s.buildings.length, types: {}, ids: new Map(s.buildings.map(b => [b.id, b])) };
+      found = { size: s.buildings.length, types: {}, layouts: {}, ids: new Map(s.buildings.map(b => [b.id, b])) };
       for (const type of Object.keys(BUILD)) found.types[type] = s.buildings.filter(b => b.type === type);
       indexes.set(s.buildings, found);
     }
@@ -163,7 +165,13 @@
     s.money -= BUILD[type].cost;
     s.stats.built += BUILD[type].cost;
     add(s, type, x, y);
+    layoutChanged(s);
     return null;
+  }
+
+  function layoutChanged(s) {
+    indexes.delete(s.buildings);
+    waiting.clear();
   }
 
   function upgrade(s, id, track) {
@@ -179,10 +187,12 @@
     s.stats.built += next.cost;
     b[track]++;
     crew(b);
+    layoutChanged(s);
     return null;
   }
 
   function demolish(s, id) {
+    layoutChanged(s);
     const b = byId(s, id);
     if (!b) return 'Nothing there';
     if (b.closing) { b.closing = false; return null; }
@@ -206,31 +216,62 @@
     return s.ships.filter(o => o.berth === berthId && o.arrival < due(offer) && offer.arrival < Math.max(due(o), o.berthed != null ? s.time : 0));
   }
 
-  const estimates = new Map();
+  // Estimates run the ship through an otherwise idle copy of the port. Once deferEstimates is on,
+  // new ones return null and wait for workOnEstimates, so they never hold up a frame.
+  const estimates = new Map(), waiting = new Map();
+  let deferred = false;
+  const deferEstimates = () => { deferred = true; };
 
-  // Runs the ship through an otherwise idle copy of the port.
   function estimate(s, offer, berth) {
-    const other = b => (b.type === 'berth' && b !== berth) || ((b.type === 'crane' || b.type === 'stage') && (b.x < berth.x || b.x >= berth.x + BERTH_W));
-    const open = s.buildings.filter(b => !b.closing && !other(b));
-    const drops = offer.orderIn || offer.cargoIn, collects = offer.orderOut || offer.cargoOut;
-    const key = JSON.stringify([berth.x, drops, collects, open.map(b => [b.type, b.x, b.y, b.speed, b.capacity])]);
-    if (!estimates.has(key)) {
-      if (estimates.size > 500) estimates.clear();
-      estimates.set(key, dryRun(open, berth.x, drops, collects));
-    }
+    const key = offerKey(offer) + layoutKey(s, berth);
+    if (estimates.has(key)) return estimates.get(key);
+    if (!waiting.has(key)) waiting.set(key, startRun(s.buildings.filter(serves(berth)), berth.x, offer.orderIn || offer.cargoIn, offer.orderOut || offer.cargoOut));
+    if (deferred) return null;
+    finish(key, Infinity);
     return estimates.get(key);
   }
 
-  function dryRun(buildings, berthX, cargoIn, cargoOut) {
+  const offerKey = o => COLOURS.map(c => (o.orderIn || o.cargoIn)[c] + ',' + (o.orderOut || o.cargoOut)[c]).join() + '|';
+  const serves = berth => b => !b.closing && (b.type === 'berth' ? b === berth
+    : b.type === 'crane' || b.type === 'stage' ? b.x >= berth.x && b.x < berth.x + BERTH_W : true);
+  function layoutKey(s, berth) {
+    const { layouts } = index(s);
+    return layouts[berth.id] ??= s.buildings.filter(serves(berth)).map(b => [b.type, b.x, b.y, b.speed, b.capacity].join()).join(';');
+  }
+
+  function finish(key, until) {
+    const run = waiting.get(key);
+    while (run.s.ships.length && run.s.time < 500) {
+      for (let i = 0; i < 5 && run.s.ships.length; i++) stepRun(run);
+      if (performance.now() > until) return;
+    }
+    waiting.delete(key);
+    if (estimates.size > 500) estimates.clear();
+    estimates.set(key, run.s.ships.length ? Infinity : run.s.time - run.arrival);
+  }
+
+  function workOnEstimates(ms) {
+    const until = performance.now() + ms;
+    while (waiting.size && performance.now() < until) finish(waiting.keys().next().value, until);
+    return waiting.size;
+  }
+
+  function startRun(buildings, berthX, cargoIn, cargoOut) {
     const s = { v: 3, dry: true, seed: 0, time: 0, money: 0, nextId: 2, nextOffer: Infinity, buildings: [], offers: [], ships: [], events: [], log: [], auto: autoDefaults(), stats: {} };
     for (const { type, x, y, speed, capacity } of buildings) crew(Object.assign(add(s, type, x, y), { speed, capacity }));
-    const berth = of(s, 'berth').find(b => b.x === berthX);
-    if (!berth || !cranesAt(s, berth).length) return Infinity;
-    const arrival = RULES.sorterLookahead;
+    const berth = of(s, 'berth')[0], arrival = RULES.sorterLookahead;
+    if (!cranesAt(s, berth).length) return { s: { time: Infinity, ships: [1] } };
     s.offers.push({ id: 1, arrival, window: 0, pay: 0, fee: 0, cargoIn: { ...cargoIn }, cargoOut: { ...cargoOut } });
     accept(s, 1, berth.id);
-    while (s.ships.length && s.time < 500) step(s, 0.05);
-    return s.time - arrival;
+    return { s, arrival };
+  }
+
+  // Before the ship arrives, skips the hours when every mover is parked.
+  function stepRun({ s, arrival }) {
+    const start = arrival - RULES.truckLookahead + 0.05;
+    if (s.time < start) s.time = start;
+    step(s, 0.05);
+    if (s.time < arrival && s.buildings.every(b => !b.carriers || b.carriers.every(c => !c.task && c.x === b.x && c.y === b.y))) s.time = arrival;
   }
 
   function accept(s, offerId, berthId) {
@@ -247,7 +288,10 @@
 
   const predicts = {
     estimated: (s, ship, berth) => estimate(s, ship, berth),
-    actual: (s, ship, berth) => estimate(s, ship, berth) * pace(s),
+    actual: (s, ship, berth) => {
+      const work = estimate(s, ship, berth);
+      return work == null ? null : work * pace(s);
+    },
     fixed: s => s.auto.fixed,
   };
 
@@ -257,32 +301,40 @@
     return known.length ? known.reduce((n, o) => n + o.took - o.waited, 0) / known.reduce((n, o) => n + o.estimate, 0) : 1;
   }
 
-  // The hours each ship at a berth is expected to occupy it, in order.
+  // The hours each ship at a berth is expected to occupy it, in order. Null until every estimate is ready.
   function plan(s, berth, extra) {
     const mode = s.auto.on ? s.auto.mode : 'estimated';
-    let clear = 0;
-    return s.ships.filter(o => o.berth === berth.id).concat(extra || []).sort(byArrival).map(ship => {
+    let clear = 0, unknown = false;
+    const slots = s.ships.filter(o => o.berth === berth.id).concat(extra || []).sort(byArrival).map(ship => {
       const start = ship.berthed ?? Math.max(ship.arrival, clear);
       const work = ship.estimate && mode !== 'fixed' ? ship.estimate * (mode === 'actual' ? pace(s) : 1) : predicts[mode](s, ship, berth);
+      if (work == null) unknown = true;
       clear = Math.max(start + work, ship.berthed == null ? 0 : s.time);
       return { ship, start, end: clear };
     });
+    return unknown ? null : slots;
   }
 
   function fits(s, offer, berth) {
-    const slots = plan(s, berth, offer), i = slots.findIndex(o => o.ship === offer);
+    const slots = plan(s, berth, offer), work = estimate(s, offer, berth);
+    if (!slots || work == null) return null;
+    const i = slots.findIndex(o => o.ship === offer);
     const { start, end } = slots[i], next = slots[i + 1], gap = i || next ? s.auto.gap : 0;
     if (i && slots[i - 1].end + gap > offer.arrival) return false;
     if (next && end + gap > next.ship.arrival) return false;
-    return end <= due(offer) && estimate(s, offer, berth) <= Math.min(offer.window, end - start);
+    return end <= due(offer) && work <= Math.min(offer.window, end - start);
   }
 
   // Looks at one offer at a time, so a big port never works out many estimates at once.
   function autoBook(s) {
     if (!s.auto.on || s.time < s.auto.nextCheck || !s.offers.length) return;
+    const offer = s.offers[s.auto.turn % s.offers.length];
+    const berths = of(s, 'berth').filter(b => !b.closing && cranesAt(s, b).some(c => !c.closing));
+    const answers = berths.map(b => fits(s, offer, b));
+    if (answers.includes(null)) return;
+    s.auto.turn++;
     s.auto.nextCheck = s.time + 0.5;
-    const offer = s.offers[s.auto.turn++ % s.offers.length];
-    const open = of(s, 'berth').filter(b => !b.closing && cranesAt(s, b).some(c => !c.closing) && fits(s, offer, b));
+    const open = berths.filter((b, i) => answers[i]);
     if (!open.length) return;
     const [berth] = open.sort((a, b) => estimate(s, offer, a) - estimate(s, offer, b));
     accept(s, offer.id, berth.id);
@@ -294,7 +346,11 @@
   const free = b => b.closing ? 0 : level(b).slots - b.boxes.length - b.reservedIn;
   const freeSlots = s => of(s, 'yard').reduce((n, y) => n + free(y), 0);
   const capacity = s => of(s, 'yard').reduce((n, y) => n + (y.closing ? 0 : level(y).slots), 0);
-  const inTile = (y, c) => y.boxes.reduce((n, b) => n + (b === c), 0) - y.reservedOut[c];
+  const inTile = (y, c) => y.ready[c];
+  function reserve(yard, c) {
+    yard.reservedOut[c]++;
+    yard.ready[c]--;
+  }
   const stock = (s, c) => of(s, 'yard').reduce((n, y) => n + inTile(y, c), 0);
   const arriving = (s, c) => s.buildings.reduce((n, b) => n + (b.carriers || []).filter(m => m.task?.to === 'yard' && m.task.colour === c).length, 0);
   const wants = (ship, c) => ship.cargoOut[c] - ship.claimedOut[c] - ship.staged[c];
@@ -338,7 +394,7 @@
         return { from: 'stage', to: 'ship', colour: box.colour, stage: stage.id, ship: ship.id };
       }
       if (!best) return null;
-      best.y.reservedOut[best.c]++;
+      reserve(best.y, best.c);
       ship.claimedOut[best.c]++;
       ship.busy++;
       return { from: 'yard', to: 'ship', colour: best.c, yard: best.y.id, ship: ship.id };
@@ -362,7 +418,7 @@
       if (stages.length && ship.arrival < s.time + RULES.sorterLookahead) {
         for (const c of COLOURS) if (wants(ship, c) > 0 && spare[c] > 0) {
           const yard = holding(s, c, carrier), stage = nearest(yard, stages);
-          yard.reservedOut[c]++;
+          reserve(yard, c);
           stage.reservedIn++;
           ship.staged[c]++;
           return { from: 'yard', to: 'stage', colour: c, yard: yard.id, stage: stage.id, owner: ship.id };
@@ -387,7 +443,7 @@
     };
     const send = c => {
       const y = holding(s, c, carrier);
-      y.reservedOut[c]++;
+      reserve(y, c);
       return { from: 'yard', to: 'truck', colour: c, yard: y.id };
     };
     const spare = ships => COLOURS
@@ -398,7 +454,7 @@
     const closingTile = of(s, 'yard').find(y => y.closing && COLOURS.some(c => inTile(y, c) > 0));
     if (closingTile && !urgent.length) {
       const c = COLOURS.find(k => inTile(closingTile, k) > 0);
-      closingTile.reservedOut[c]++;
+      reserve(closingTile, c);
       return { from: 'yard', to: 'truck', colour: c, yard: closingTile.id };
     }
     if (slots <= 0) {
@@ -453,7 +509,7 @@
     c.box = null;
     c.task = null;
     const ship = t.ship && s.ships.find(o => o.id === t.ship);
-    if (place === 'yard') { target.boxes.push(t.colour); target.reservedIn--; }
+    if (place === 'yard') { target.boxes.push(t.colour); target.ready[t.colour]++; target.reservedIn--; }
     if (place === 'stage') { target.boxes.push({ colour: t.colour, ship: t.owner }); target.reservedIn--; }
     if (place === 'ship') { ship.cargoOut[t.colour]--; ship.claimedOut[t.colour]--; }
     if (ship) ship.busy--;
@@ -466,8 +522,9 @@
       if (ship.state === 'waiting' && !s.ships.some(o => o.state === 'working' && o.berth === ship.berth)) {
         ship.state = 'working';
         ship.berthed = s.time;
-        if (!s.dry) ship.estimate = estimate(s, ship, byId(s, ship.berth));
+        
       }
+      if (ship.state === 'working' && ship.estimate == null && !s.dry) ship.estimate = estimate(s, ship, byId(s, ship.berth));
       if (ship.state === 'working' && !ship.busy && !sum(ship.cargoIn) && !sum(ship.cargoOut)) {
         const fee = lateFee(s, ship);
         s.money += ship.pay - fee;
@@ -519,7 +576,7 @@
 
   root.PortSim = {
     COLOURS, W, H, QUAY, ROAD, BERTH_W, BERTH_H, BUILD, RULES,
-    newGame, migrate, step, build, canPlace, upgrade, nextLevel, level, worth, dailyCost, demolish, accept, decline, clashes, estimate, plan, pace, due, lateFee, holdUp, moversAt,
+    newGame, migrate, step, build, canPlace, upgrade, nextLevel, level, worth, dailyCost, demolish, accept, decline, clashes, estimate, deferEstimates, workOnEstimates, plan, pace, due, lateFee, holdUp, moversAt,
     of, cranesAt, stagesAt, freeSlots, capacity, stock, sum,
   };
 })(typeof window === 'undefined' ? globalThis : window);

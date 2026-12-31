@@ -2,6 +2,19 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.3.1] - 2026-12-31
+
+### Fixed
+
+- Lag and short freezes with a large, fully upgraded port, most of all on phones. Work estimates are now spread over many frames, so a new one can show "Working it out…" for a moment
+- The map no longer moves when the message above it changes length
+- On phones, header text no longer wraps and timeline dates no longer overlap
+
+### Changed
+
+- On phones, the build buttons are smaller. Tap one to see what it does
+- On touch screens, details stay up for the last building you tapped
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
@@ -54,6 +67,7 @@ The first playable version.
 - Pause, 1x, 2x and 5x speed
 - Saving in the browser
 
+[0.3.1]: https://github.com/clincha/Port/releases/tag/v0.3.1
 [0.3.0]: https://github.com/clincha/Port/releases/tag/v0.3.0
 [0.2.0]: https://github.com/clincha/Port/releases/tag/v0.2.0
 [0.1.0]: https://github.com/clincha/Port/releases/tag/v0.1.0
