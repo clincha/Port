@@ -1,6 +1,6 @@
 # Features
 
-What the game does as of v0.3.0. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.1.0](https://github.com/clincha/Port/blob/v0.1.0/docs/features.md).
+What the game does as of v0.3.1. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.1.0](https://github.com/clincha/Port/blob/v0.1.0/docs/features.md).
 
 ## Booking ships
 

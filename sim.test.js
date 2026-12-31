@@ -8,7 +8,7 @@ function boxes(s) {
   const inYard = P.of(s, 'yard').reduce((n, y) => n + y.boxes.length, 0);
   for (const y of P.of(s, 'yard')) {
     assert.ok(y.boxes.length + y.reservedIn <= P.level(y).slots, 'tile overfilled');
-    assert.ok(y.reservedIn >= 0 && P.COLOURS.every(c => y.reservedOut[c] >= 0 && y.reservedOut[c] <= y.boxes.filter(b => b === c).length));
+    assert.ok(y.reservedIn >= 0 && P.COLOURS.every(c => y.reservedOut[c] >= 0 && y.ready[c] >= 0 && y.reservedOut[c] + y.ready[c] === y.boxes.filter(b => b === c).length), 'yard count is wrong');
   }
   for (const b of P.of(s, 'stage')) {
     assert.ok(b.boxes.length + b.reservedIn <= P.level(b).slots, 'loading block overfilled');
@@ -107,6 +107,7 @@ test('demolish drains, refunds half, and protects the last of each kind', () => 
   const [a] = P.of(s, 'yard');
   assert.match(P.demolish(s, P.of(s, 'crane')[0].id), /at least one/);
   a.boxes.push('red');
+  a.ready.red++;
   assert.equal(P.demolish(s, a.id), null);
   for (let i = 0; i < 400; i++) P.step(s, DT);
   assert.ok(!s.buildings.includes(a));
@@ -208,7 +209,7 @@ function autoPort(seed, auto, days = 20) {
   Object.assign(s, { seed, ships: [], offers: [], log: [], money: 5000 });
   for (const b of s.buildings) {
     if (b.boxes) Object.assign(b, { boxes: [], reservedIn: 0 });
-    if (b.reservedOut) b.reservedOut = Object.fromEntries(P.COLOURS.map(c => [c, 0]));
+    if (b.type === 'yard') for (const key of ['reservedOut', 'ready']) b[key] = Object.fromEntries(P.COLOURS.map(c => [c, 0]));
     for (const c of b.carriers || []) Object.assign(c, { x: b.x, y: b.y, box: null, task: null, wait: 0 });
   }
   Object.assign(s.stats, { served: 60, onTime: 0, fees: 0 });
@@ -245,4 +246,21 @@ test('the actual setting learns from recent ships', () => {
   assert.equal(P.pace(s), 1);
   s.log = [{ estimate: 10, took: 22, waited: 2 }, { estimate: 10, took: 10, waited: 0 }, { estimate: null, took: 90, waited: 0 }];
   assert.equal(P.pace(s), 1.5);
+});
+
+test('estimates can be spread over frames and come out the same', () => {
+  const fresh = () => { delete require.cache[require.resolve('./sim.js')]; require('./sim.js'); return globalThis.PortSim; };
+  const Now = fresh(), a = Now.newGame(9), now = a.offers.map(o => Now.estimate(a, o, Now.of(a, 'berth')[0]));
+  const Later = fresh(), b = Later.newGame(9), berth = Later.of(b, 'berth')[0];
+  Later.deferEstimates();
+  b.auto.on = true;
+  assert.equal(Later.estimate(b, b.offers[0], berth), null);
+  assert.equal(Later.plan(b, berth, b.offers[0]), null);
+  Later.step(b, DT);
+  assert.equal(b.ships.length, 0, 'the auto-booker waits');
+  while (Later.workOnEstimates(1));
+  assert.equal(Later.estimate(b, b.offers[0], berth), now[0]);
+  Later.step(b, DT);
+  assert.equal(b.ships.length, 1);
+  globalThis.PortSim = P;
 });
