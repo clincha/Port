@@ -46,7 +46,9 @@ th{font-weight:600;color:var(--soft)}
 .who small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
 .track{position:relative;flex:1;min-height:46px;align-self:stretch;overflow:hidden;border-left:1px solid var(--line)}
 .now{position:absolute;top:0;bottom:0;width:2px;background:var(--hot)}
-.slot{border:1px solid var(--sea);position:absolute;top:4px;bottom:4px;border-radius:5px;background:#b9d6e1;overflow:hidden;white-space:nowrap;font-size:13px;line-height:19px;padding-left:6px}
+.slot{position:absolute;top:4px;bottom:4px;border:1px solid var(--sea);border-radius:5px;background:#cfe2ea}
+.slot.hold{border:0;background:#97c0d0;top:5px;bottom:5px}
+.label{position:absolute;top:5px;padding-left:6px;font-size:13px;line-height:19px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .track i{position:absolute;height:5px;border-radius:2px}
 .track .est{bottom:11px;background:var(--sea)}
 .track .took{bottom:5px;background:var(--hot)}
@@ -64,3 +66,14 @@ aside{background:#fff;padding:14px 16px;overflow-y:auto;border-left:1px solid va
 .offer .when{font-size:14px;color:var(--soft);padding:0 12px;align-self:center}
 .offer .no{font-size:14px;font-weight:400;color:var(--soft)}
 @media(max-width:900px){main{display:block}#port{overflow:visible}aside{border-left:0;border-top:1px solid var(--line)}#offers{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:0 10px}canvas{max-width:none}.speeds{margin-left:0}}
+[hidden]{display:none!important}
+#auto{border-bottom:1px solid var(--line);margin-bottom:14px;padding-bottom:6px}
+#auto label{display:flex;align-items:center;gap:6px;min-height:36px}
+#auto .big{font-size:18px;font-weight:800;min-height:44px}
+#auto input{accent-color:var(--hot);width:20px;height:20px;margin:0;flex:none}
+#auto input[type=number]{width:72px;height:36px;font:inherit;padding:0 8px;border:1px solid var(--line);border-radius:6px;margin-left:auto}
+#auto input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+#auto fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:0 14px;font-size:15px}
+#auto legend{padding:0;font-weight:600}
+#auto .row{font-size:15px}
+#auto p{margin:4px 0 8px;font-size:14px;color:var(--soft)}

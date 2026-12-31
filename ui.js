@@ -1,11 +1,12 @@
 {
   const P = window.PortSim, $ = id => document.getElementById(id);
-  const T = 40, HOURS_PER_SECOND = 0.8, DT = 0.05, SAVE = 'port-2', OLD_SAVE = 'port-mvp-1';
+  const T = 40, HOURS_PER_SECOND = 0.8, DT = 0.05, SAVES = ['port-3', 'port-2', 'port-mvp-1'];
   const PAINT = { red: '#e0452f', yellow: '#f6bd2d', blue: '#3b62d9', green: '#35a56f' };
   const BLURB = {
     berth: 'one more ship at once', crane: 'moves boxes on and off', yard: 'stores 4 boxes', bay: 'trucks boxes in and out',
     stage: 'holds boxes for the next ship', sorter: 'fills loading blocks early',
   };
+  const UPGRADES = { speed: ['Speed', 'faster movers'], capacity: ['Capacity', 'more movers or room'] };
   const TILE = { crane: '#ff6a2b', bay: '#9aa6a8', sorter: '#8d6bb5' };
   const MOVER = { crane: '#16252c', bay: '#4a5a61', sorter: '#4d3270' };
   const VIEW_BACK = 12, VIEW_AHEAD = 72, VIEW = VIEW_BACK + VIEW_AHEAD;
@@ -18,12 +19,12 @@
   let seen = new Map(), leaving = [], floats = [], offersKey = '', rowsKey = '';
 
   function load() {
-    for (const key of [SAVE, OLD_SAVE]) {
+    for (const key of SAVES) {
       try { const found = P.migrate(JSON.parse(localStorage.getItem(key))); if (found) return found; } catch {}
     }
     return P.newGame();
   }
-  function save() { try { localStorage.setItem(SAVE, JSON.stringify(s)); } catch {} }
+  function save() { try { localStorage.setItem(SAVES[0], JSON.stringify(s)); } catch {} }
 
   const berths = () => [...P.of(s, 'berth')].sort((a, b) => a.x - b.x);
   const say = (text, bad) => { notice = { text, bad, until: performance.now() + 5000 }; };
@@ -39,17 +40,22 @@
   }
 
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  const power = l => l.movers ? plural(l.movers, 'mover') : `${l.slots} boxes`;
   function describe(b) {
-    const { name, levels } = P.BUILD[b.type], next = P.nextLevel(b);
-    if (levels.length === 1) return `${name}: no upgrades.`;
-    return `${name}, level ${b.level}: ${power(P.level(b))}. ${next ? `Upgrade to ${power(next)} for ${cash(next.cost)}.` : 'Top level.'}`;
+    const { name, paths } = P.BUILD[b.type], now = P.level(b);
+    const say = { speed: l => `${l.speed}x speed`, capacity: l => l.movers ? plural(l.movers, 'mover') : `${l.slots} boxes` };
+    const tracks = Object.keys(paths).filter(t => !paths[tool] || t === tool);
+    if (!tracks.length) return `${name}: no upgrades.`;
+    return `${name}: ` + tracks.map(t => {
+      const next = P.nextLevel(b, t);
+      return say[t](now) + (next ? `, ${say[t](next)} for ${cash(next.cost)} and ${cash(next.upkeep - (paths[t][b[t] - 1].upkeep))} more a day` : ' (top)');
+    }).join('. ') + '.';
   }
 
   function hint() {
     if (notice && performance.now() < notice.until) return [notice.text, notice.bad];
     if (tool === 'remove') return ['Click something to remove it for half its price. Click again to cancel.'];
-    if (tool === 'upgrade') return [hover && under(hover) ? describe(under(hover)) : 'Click a crane, yard, truck bay, loading block or sorter to upgrade it. Prices are on the map.'];
+    if (UPGRADES[tool]) return [hover && under(hover) ? describe(under(hover)) : tool === 'speed'
+      ? 'Click a crane, truck bay or sorter to make its movers faster. Prices are on the map.' : 'Click a crane, truck bay or sorter for more movers, or a yard or loading block for more room.'];
     if (tool === 'stage') return ['Click directly below a crane to place its loading block. It needs a sorter to fill it.'];
     if (tool) return [`Click the map to place a ${P.BUILD[tool].name.toLowerCase()}. Esc to stop.`];
     if (picked) return ['Click a berth on the timeline to book it in. The dark line is how long the work takes if the port is otherwise quiet.'];
@@ -96,7 +102,9 @@
   const pct = t => (t - s.time + VIEW_BACK) / VIEW * 100;
   const wide = h => h / VIEW * 100;
   const bar = (cls, from, hours) => Number.isFinite(hours) ? `<i class="${cls}" style="left:${pct(from)}%;width:${wide(hours)}%"></i>` : '';
-  const slot = (start, to, text, cls, from = Math.max(start, s.time - VIEW_BACK)) => `<div class="slot ${cls}" style="left:${pct(from)}%;width:${wide(to - from)}%">${text}</div>`;
+  const shown = t => Math.max(t, s.time - VIEW_BACK);
+  const slot = (start, to, cls) => `<div class="slot ${cls}" style="left:${pct(shown(start))}%;width:${wide(to - shown(start))}%"></div>`;
+  const label = (start, text, until) => `<b class="label" style="left:${pct(shown(start))}%;max-width:${wide(Math.max(0, until - shown(start)))}%">${text}</b>`;
   const hours = h => h == null ? 'unknown' : `${h < 9.95 ? h.toFixed(1) : Math.round(h)}h`;
 
   function left(order, now) {
@@ -134,17 +142,22 @@
       row.classList.toggle('pick', !!offer && cranes.length > 0);
       row.querySelector('small').textContent = cranes.length ? `${plural(cranes.length, 'crane')}, ${plural(cranes.reduce((n, c) => n + c.carriers.length, 0), 'mover')}` : 'Needs a crane';
       const mine = s.ships.filter(o => o.berth === b.id);
-      let html = mine.map(o => {
+      const work = offer && cranes.length ? P.estimate(s, offer, b) : 0;
+      const slots = P.plan(s, b, work ? offer : null).filter(o => Number.isFinite(o.end));
+      let html = slots.filter(o => o.ship !== offer).map(({ ship: o, start, end }) => {
         const late = s.time > P.due(o), docked = o.state === 'working';
-        return slot(o.arrival, Math.max(P.due(o), late ? s.time : 0), o.name, late ? 'late' : '')
+        return slot(o.arrival, Math.max(P.due(o), late ? s.time : 0), late ? 'late' : '') + (s.auto.on ? slot(start, end, 'hold') : '')
           + bar('est', docked ? o.berthed : o.state === 'waiting' ? s.time : o.arrival, docked ? o.estimate ?? NaN : P.estimate(s, o, b))
           + (o.state === 'booked' ? '' : bar('took', o.arrival, s.time - o.arrival));
       }).join('');
-      if (offer && cranes.length) {
-        const work = P.estimate(s, offer, b), clash = P.clashes(s, offer, b.id).length;
+      let verdict = '';
+      if (work) {
+        const n = slots.findIndex(o => o.ship === offer), clash = n >= 0 && (slots[n].start > offer.arrival || slots[n + 1]?.ship.arrival < slots[n].end);
         const slow = work > offer.window;
-        html += slot(offer.arrival, P.due(offer), clash ? 'Overlaps' : slow ? 'Too slow' : `Book, ${hours(work)} work`, 'ghost' + (clash || slow ? ' clash' : '')) + bar('est', offer.arrival, work);
+        verdict = clash ? 'Overlaps' : slow ? 'Too slow' : `Book, ${hours(work)} work`;
+        html += slot(offer.arrival, P.due(offer), 'ghost' + (clash || slow ? ' clash' : '')) + bar('est', offer.arrival, work);
       }
+      html += slots.map((o, n) => label(o.ship.arrival, o.ship === offer ? verdict : o.ship.name, slots[n + 1]?.ship.arrival ?? Infinity)).join('');
       row.querySelector('.track').innerHTML = html + `<div class="now" style="left:${wide(VIEW_BACK)}%"></div>`;
       const docked = mine.find(o => o.state === 'working'), waiting = mine.filter(o => o.state === 'waiting');
       row.querySelector('.detail').innerHTML = (docked ? shipDetail(docked) : '')
@@ -153,6 +166,21 @@
     $('log').hidden = !s.log.length;
     $('left').innerHTML = s.log.map(o => `<tr><td>${o.name}</td><td>${o.window}h</td><td>${hours(o.estimate)}</td>
       <td class="${o.took > o.window ? 'over' : ''}">${hours(o.took)}${o.waited > 0.5 ? ` <small>(${hours(o.waited)} waiting)</small>` : ''}</td><td>${cash(o.pay - o.fee)}</td></tr>`).join('');
+  }
+
+  const AUTO_NOTES = {
+    estimated: () => 'Reserves the estimated work time. Fits in the most ships, but a busy port can run over.',
+    actual: () => `Reserves the estimate, adjusted by how your last ships really went. ${s.log.some(o => o.estimate) ? `They took ${P.pace(s).toFixed(1)}x the estimate.` : 'No ships to learn from yet.'}`,
+    fixed: () => `Reserves ${s.auto.fixed}h for every ship and skips any that need longer.`,
+  };
+  function drawAuto() {
+    const { on, mode, fixed, gap } = s.auto;
+    $('auto-on').checked = on;
+    $('auto-settings').hidden = !on;
+    for (const m of Object.keys(AUTO_NOTES)) $('auto-' + m).checked = m === mode;
+    $('auto-hours-row').hidden = mode !== 'fixed';
+    for (const [id, value] of [['auto-hours', fixed], ['auto-gap', gap]]) if (document.activeElement !== $(id)) $(id).value = value;
+    $('auto-note').textContent = on ? AUTO_NOTES[mode]() : 'Books offers for you when they fit a berth and should leave on time.';
   }
 
   function drawPanels() {
@@ -168,6 +196,7 @@
     $('hint').classList.toggle('bad', !!bad);
     for (const b of $('tools').children) if (P.BUILD[b.dataset.tool]) b.classList.toggle('poor', s.money < P.BUILD[b.dataset.tool].cost);
     if (picked && !s.offers.some(o => o.id === picked)) picked = null;
+    drawAuto();
     drawOffers();
     drawTimeline();
   }
@@ -198,7 +227,11 @@
   }
 
   function pips(b, x, y) {
-    for (let i = 0; i < b.level; i++) box(x + 20 - b.level * 4 + i * 8, y - 2, 6, 3, 1, '#fff');
+    for (let i = 1; i < b.capacity; i++) box(x + 6 + (i - 1) * 7, y - 4, 5, 5, 1, '#fff');
+    for (let i = 1; i < b.speed; i++) {
+      g.beginPath(); g.moveTo(x + 36 - i * 7, y - 5); g.lineTo(x + 42 - i * 7, y - 1.5); g.lineTo(x + 36 - i * 7, y + 2);
+      g.fillStyle = '#ffe08a'; g.fill();
+    }
   }
 
   function drawMap(dt) {
@@ -268,8 +301,8 @@
         if (c.box) box(x + 3, y + 3, size - 6, size - 6, 2, PAINT[c.box]);
       });
     }
-    if (tool === 'upgrade') for (const b of s.buildings) {
-      const next = P.nextLevel(b);
+    if (UPGRADES[tool]) for (const b of s.buildings) {
+      const next = P.nextLevel(b, tool);
       if (!next || b.closing) continue;
       box(b.x * T + 1, b.y * T + 11, 38, 18, 4, s.money >= next.cost ? '#1c6b45' : '#55666e');
       text('$' + next.cost, b.x * T + 20, b.y * T + 25, '#fff', 13, 800);
@@ -281,7 +314,7 @@
       box(hover.x * T, hover.y * T, w * T, h * T, 5, P.canPlace(s, tool, hover.x, hover.y) ? '#c62f1d' : '#35a56f');
       g.globalAlpha = 1;
     }
-    if (hover && (tool === 'remove' || tool === 'upgrade')) {
+    if (hover && (tool === 'remove' || UPGRADES[tool])) {
       const b = under(hover);
       if (b) { g.strokeStyle = tool === 'remove' ? '#c62f1d' : '#16252c'; g.lineWidth = 3; g.strokeRect(b.x * T, b.y * T, (b.type === 'berth' ? 4 : 1) * T, (b.type === 'berth' ? 2 : 1) * T); }
     }
@@ -302,11 +335,13 @@
     const p = tile(e), b = under(p);
     if (picked && b?.type === 'berth') return book(b);
     if (!tool) return;
-    const err = tool === 'upgrade' ? (b ? P.upgrade(s, b.id) : 'Nothing there') : tool === 'remove' ? (b ? P.demolish(s, b.id) : 'Nothing there') : P.build(s, tool, p.x, p.y);
-    if (err) say(err, true); else save();
+    const err = UPGRADES[tool] ? (b ? P.upgrade(s, b.id, tool) : 'Nothing there') : tool === 'remove' ? (b ? P.demolish(s, b.id) : 'Nothing there') : P.build(s, tool, p.x, p.y);
+    if (err) return say(err, true);
+    notice = null;
+    save();
   });
   $('tools').innerHTML = ['berth', 'crane', 'yard', 'bay', 'stage', 'sorter'].map(t =>
-    `<button data-tool="${t}">${P.BUILD[t].name} ${cash(P.BUILD[t].cost)}<small>${BLURB[t]}</small></button>`).join('') + '<button data-tool="upgrade">Upgrade<small>more movers or room</small></button><button data-tool="remove">Remove<small>half price back</small></button>';
+    `<button data-tool="${t}">${P.BUILD[t].name} ${cash(P.BUILD[t].cost)}<small>${BLURB[t]}</small></button>`).join('') + Object.entries(UPGRADES).map(([t, [name, blurb]]) => `<button data-tool="${t}" class="up">${name} upgrade<small>${blurb}</small></button>`).join('') + '<button data-tool="remove">Remove<small>half price back</small></button>';
   $('tools').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTool(b.dataset.tool); });
   $('speeds').addEventListener('click', e => { if (e.target.dataset.speed) setSpeed(+e.target.dataset.speed); });
   $('offers').addEventListener('click', e => {
@@ -319,6 +354,15 @@
     if (row && picked) book(s.buildings.find(b => b.id === +row.dataset.berth));
   });
   addEventListener('click', () => { painted = 0; });
+  $('auto').addEventListener('input', () => {
+    const number = (id, low, high, old) => $(id).value === '' ? old : Math.min(high, Math.max(low, Math.round(+$(id).value)));
+    Object.assign(s.auto, {
+      on: $('auto-on').checked, mode: Object.keys(AUTO_NOTES).find(m => $('auto-' + m).checked),
+      fixed: number('auto-hours', 4, 168, s.auto.fixed), gap: number('auto-gap', 0, 48, s.auto.gap),
+    });
+    painted = 0;
+    save();
+  });
   $('restart').addEventListener('click', () => {
     if (performance.now() > confirmUntil) { confirmUntil = performance.now() + 3000; return; }
     confirmUntil = 0; seen.clear(); leaving = []; floats = []; picked = null; notice = null;
@@ -326,7 +370,7 @@
   });
   addEventListener('keydown', e => {
     if (e.key === 'Escape') { if (tool) setTool(tool); picked = null; }
-    if (e.key === ' ' && !e.target.closest('button')) { e.preventDefault(); setSpeed(speed ? 0 : 1); }
+    if (e.key === ' ' && !e.target.closest('button, input')) { e.preventDefault(); setSpeed(speed ? 0 : 1); }
   });
   addEventListener('pagehide', save);
   setInterval(save, 3000);
@@ -343,6 +387,7 @@
     for (carry += dt * speed * HOURS_PER_SECOND; carry >= DT; carry -= DT) P.step(s, DT);
     for (const e of s.events.splice(0)) {
       const b = s.buildings.find(o => o.id === e.berth);
+      if (e.type === 'booked') { say(`Auto-booked ${e.name} at Berth ${berths().indexOf(b) + 1}.`); continue; }
       floats.push({ text: `${e.pay >= e.fee ? '+' : ''}${cash(e.pay - e.fee)}`, x: (b.x + 2) * T, y: 120, age: 0, bad: e.fee > 0 });
       say(e.fee ? `${e.name} left late: ${cash(e.pay)} minus ${cash(e.fee)} in fees.` : `${e.name} left on time: ${cash(e.pay)}.`, e.fee > 0);
     }

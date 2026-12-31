@@ -3,15 +3,18 @@
   const W = 24, H = 14, QUAY = 4, ROAD = 13;
   const BERTH_W = 4, BERTH_H = 2;
 
+  const path = (key, ...steps) => steps.map(([cost, upkeep, value]) => ({ cost, upkeep, [key]: value }));
+  const movers = (c1, u1, c2, u2) => path('movers', [0, 0, 1], [c1, u1, 2], [c2, u2, 4]);
+  const speed = (c1, u1, c2, u2) => path('speed', [0, 0, 1], [c1, u1, 1.5], [c2, u2, 2.25]);
+  const slots = () => path('slots', [0, 0, 4], [250, 3, 9], [400, 7, 16]);
   const BUILD = {
-    berth: { name: 'Berth', levels: [{ cost: 1200, upkeep: 60 }] },
-    crane: { name: 'Crane', levels: [{ cost: 600, upkeep: 40, movers: 1 }, { cost: 700, upkeep: 70, movers: 2 }, { cost: 1600, upkeep: 120, movers: 4 }] },
-    yard: { name: 'Yard', levels: [{ cost: 150, upkeep: 5, slots: 4 }, { cost: 250, upkeep: 8, slots: 9 }, { cost: 400, upkeep: 12, slots: 16 }] },
-    bay: { name: 'Truck bay', levels: [{ cost: 400, upkeep: 25, movers: 1 }, { cost: 500, upkeep: 45, movers: 2 }, { cost: 1100, upkeep: 80, movers: 4 }] },
-    stage: { name: 'Loading block', levels: [{ cost: 200, upkeep: 5, slots: 4 }, { cost: 250, upkeep: 8, slots: 9 }, { cost: 400, upkeep: 12, slots: 16 }] },
-    sorter: { name: 'Sorter', levels: [{ cost: 500, upkeep: 25, movers: 1 }, { cost: 500, upkeep: 45, movers: 2 }, { cost: 1100, upkeep: 80, movers: 4 }] },
+    berth: { name: 'Berth', cost: 1200, upkeep: 60, paths: {} },
+    crane: { name: 'Crane', cost: 600, upkeep: 40, paths: { speed: speed(500, 5, 1100, 15), capacity: movers(700, 30, 1600, 80) } },
+    yard: { name: 'Yard', cost: 150, upkeep: 5, paths: { capacity: slots() } },
+    bay: { name: 'Truck bay', cost: 400, upkeep: 25, paths: { speed: speed(350, 5, 750, 10), capacity: movers(500, 20, 1100, 55) } },
+    stage: { name: 'Loading block', cost: 200, upkeep: 5, paths: { capacity: slots() } },
+    sorter: { name: 'Sorter', cost: 500, upkeep: 25, paths: { speed: speed(350, 5, 750, 10), capacity: movers(500, 20, 1100, 55) } },
   };
-  for (const b of Object.values(BUILD)) b.cost = b.levels[0].cost;
   const REQUIRED = ['berth', 'crane', 'yard', 'bay'];
   const RULES = {
     speed: 5, craneLift: 0.25, truckLift: 0.4,
@@ -37,8 +40,8 @@
 
   function newGame(seed = Date.now() | 0) {
     const s = {
-      v: 2, seed, time: 0, money: RULES.startMoney, nextId: 1, nextOffer: RULES.offerEvery,
-      buildings: [], offers: [], ships: [], events: [], log: [],
+      v: 3, seed, time: 0, money: RULES.startMoney, nextId: 1, nextOffer: RULES.offerEvery,
+      buildings: [], offers: [], ships: [], events: [], log: [], auto: autoDefaults(),
       stats: { served: 0, onTime: 0, earned: 0, fees: 0, trucking: 0, upkeep: 0, built: 0 },
     };
     add(s, 'berth', 10, QUAY - BERTH_H);
@@ -52,9 +55,14 @@
     return s;
   }
 
-  const level = b => BUILD[b.type].levels[b.level - 1];
-  const nextLevel = b => BUILD[b.type].levels[b.level];
-  const worth = b => BUILD[b.type].levels.slice(0, b.level).reduce((n, l) => n + l.cost, 0);
+  const autoDefaults = () => ({ on: false, mode: 'estimated', fixed: 24, gap: 2, turn: 0, nextCheck: 0 });
+
+  const STATS = {};
+  for (const [type, { upkeep, paths }] of Object.entries(BUILD))
+    STATS[type] = (paths.speed || [{}]).map(a => (paths.capacity || [{}]).map(b => ({ ...a, ...b, upkeep: upkeep + (a.upkeep || 0) + (b.upkeep || 0) })));
+  const level = b => STATS[b.type][b.speed - 1][b.capacity - 1];
+  const nextLevel = (b, track) => BUILD[b.type].paths[track]?.[b[track]];
+  const worth = b => Object.entries(BUILD[b.type].paths).reduce((n, [track, steps]) => n + steps.slice(0, b[track]).reduce((m, l) => m + l.cost, 0), BUILD[b.type].cost);
 
   function crew(b) {
     while (b.carriers && b.carriers.length < level(b).movers) b.carriers.push({ x: b.x, y: b.y, box: null, task: null, wait: 0 });
@@ -71,11 +79,19 @@
       }
       for (const ship of s.ships) Object.assign(ship, { staged: zero(), orderIn: { ...ship.cargoIn }, orderOut: { ...ship.cargoOut }, estimate: null });
     }
-    return s?.v === 2 ? s : null;
+    if (s?.v === 2) {
+      s.v = 3;
+      s.auto = autoDefaults();
+      for (const b of s.buildings) {
+        Object.assign(b, { speed: 1, capacity: b.level });
+        delete b.level;
+      }
+    }
+    return s?.v === 3 ? s : null;
   }
 
   function add(s, type, x, y) {
-    const b = { id: s.nextId++, type, x, y, level: 1 };
+    const b = { id: s.nextId++, type, x, y, speed: 1, capacity: 1 };
     if (level(b).slots) Object.assign(b, { boxes: [], reservedIn: 0 });
     if (type === 'yard') b.reservedOut = zero();
     if (level(b).movers) b.carriers = [];
@@ -150,17 +166,18 @@
     return null;
   }
 
-  function upgrade(s, id) {
+  function upgrade(s, id, track) {
     const b = byId(s, id);
     if (!b) return 'Nothing there';
-    const next = nextLevel(b);
-    if (!next) return BUILD[b.type].levels.length > 1 ? 'Already at the top level' : `${BUILD[b.type].name}s have no upgrades`;
+    const { name, paths } = BUILD[b.type], next = nextLevel(b, track);
+    if (!paths[track]) return `${name}s have no ${track} upgrades`;
+    if (!next) return `Already at top ${track}`;
     if (b.closing) return 'This is being removed';
     if (s.money < 0) return 'You are in debt. Earn your way out first';
     if (s.money < next.cost) return `Costs $${next.cost}`;
     s.money -= next.cost;
     s.stats.built += next.cost;
-    b.level++;
+    b[track]++;
     crew(b);
     return null;
   }
@@ -193,9 +210,10 @@
 
   // Runs the ship through an otherwise idle copy of the port.
   function estimate(s, offer, berth) {
-    const open = s.buildings.filter(b => !b.closing);
+    const other = b => (b.type === 'berth' && b !== berth) || ((b.type === 'crane' || b.type === 'stage') && (b.x < berth.x || b.x >= berth.x + BERTH_W));
+    const open = s.buildings.filter(b => !b.closing && !other(b));
     const drops = offer.orderIn || offer.cargoIn, collects = offer.orderOut || offer.cargoOut;
-    const key = JSON.stringify([berth.x, drops, collects, open.map(b => [b.type, b.x, b.y, b.level])]);
+    const key = JSON.stringify([berth.x, drops, collects, open.map(b => [b.type, b.x, b.y, b.speed, b.capacity])]);
     if (!estimates.has(key)) {
       if (estimates.size > 500) estimates.clear();
       estimates.set(key, dryRun(open, berth.x, drops, collects));
@@ -204,12 +222,8 @@
   }
 
   function dryRun(buildings, berthX, cargoIn, cargoOut) {
-    const s = { v: 2, dry: true, seed: 0, time: 0, money: 0, nextId: 2, nextOffer: Infinity, buildings: [], offers: [], ships: [], events: [], log: [], stats: {} };
-    for (const { type, x, y, level: n } of buildings) {
-      const b = add(s, type, x, y);
-      b.level = n;
-      crew(b);
-    }
+    const s = { v: 3, dry: true, seed: 0, time: 0, money: 0, nextId: 2, nextOffer: Infinity, buildings: [], offers: [], ships: [], events: [], log: [], auto: autoDefaults(), stats: {} };
+    for (const { type, x, y, speed, capacity } of buildings) crew(Object.assign(add(s, type, x, y), { speed, capacity }));
     const berth = of(s, 'berth').find(b => b.x === berthX);
     if (!berth || !cranesAt(s, berth).length) return Infinity;
     const arrival = RULES.sorterLookahead;
@@ -229,6 +243,50 @@
     s.ships.push({ ...offer, berth: berthId, state: 'booked', berthed: null, claimedOut: zero(), staged: zero(), busy: 0,
       orderIn: { ...offer.cargoIn }, orderOut: { ...offer.cargoOut }, estimate: null });
     return null;
+  }
+
+  const predicts = {
+    estimated: (s, ship, berth) => estimate(s, ship, berth),
+    actual: (s, ship, berth) => estimate(s, ship, berth) * pace(s),
+    fixed: s => s.auto.fixed,
+  };
+
+  // How long recent ships really took at the berth, against their estimates.
+  function pace(s) {
+    const known = s.log.filter(o => o.estimate);
+    return known.length ? known.reduce((n, o) => n + o.took - o.waited, 0) / known.reduce((n, o) => n + o.estimate, 0) : 1;
+  }
+
+  // The hours each ship at a berth is expected to occupy it, in order.
+  function plan(s, berth, extra) {
+    const mode = s.auto.on ? s.auto.mode : 'estimated';
+    let clear = 0;
+    return s.ships.filter(o => o.berth === berth.id).concat(extra || []).sort(byArrival).map(ship => {
+      const start = ship.berthed ?? Math.max(ship.arrival, clear);
+      const work = ship.estimate && mode !== 'fixed' ? ship.estimate * (mode === 'actual' ? pace(s) : 1) : predicts[mode](s, ship, berth);
+      clear = Math.max(start + work, ship.berthed == null ? 0 : s.time);
+      return { ship, start, end: clear };
+    });
+  }
+
+  function fits(s, offer, berth) {
+    const slots = plan(s, berth, offer), i = slots.findIndex(o => o.ship === offer);
+    const { start, end } = slots[i], next = slots[i + 1], gap = i || next ? s.auto.gap : 0;
+    if (i && slots[i - 1].end + gap > offer.arrival) return false;
+    if (next && end + gap > next.ship.arrival) return false;
+    return end <= due(offer) && estimate(s, offer, berth) <= Math.min(offer.window, end - start);
+  }
+
+  // Looks at one offer at a time, so a big port never works out many estimates at once.
+  function autoBook(s) {
+    if (!s.auto.on || s.time < s.auto.nextCheck || !s.offers.length) return;
+    s.auto.nextCheck = s.time + 0.5;
+    const offer = s.offers[s.auto.turn++ % s.offers.length];
+    const open = of(s, 'berth').filter(b => !b.closing && cranesAt(s, b).some(c => !c.closing) && fits(s, offer, b));
+    if (!open.length) return;
+    const [berth] = open.sort((a, b) => estimate(s, offer, a) - estimate(s, offer, b));
+    accept(s, offer.id, berth.id);
+    s.events.push({ type: 'booked', name: offer.name, berth: berth.id });
   }
 
   function decline(s, offerId) { s.offers = s.offers.filter(o => o.id !== offerId); }
@@ -354,8 +412,8 @@
     return slots > Math.max(3, capacity(s) * 0.25) ? fetch(soon[0]) : null;
   }
 
-  function move(c, target, dt) {
-    let left = RULES.speed * dt;
+  function move(c, target, dt, pace) {
+    let left = RULES.speed * pace * dt;
     for (const a of ['y', 'x']) {
       const d = target[a] - c[a], step = Math.min(Math.abs(d), left);
       c[a] = step === Math.abs(d) ? target[a] : c[a] + Math.sign(d) * step;
@@ -374,14 +432,14 @@
       c.task = h.closing || idle.has(crew) ? null : TASKS[h.type](s, h, c);
       if (!c.task && !h.closing) idle.add(crew);
       c.wait = 0;
-      if (!c.task) { move(c, h, dt); return; }
+      if (!c.task) { move(c, h, dt, level(h).speed); return; }
     }
     const t = c.task, find = id => byId(s, id);
     const place = c.box ? t.to : t.from;
     const target = place === 'yard' ? find(t.yard) : place === 'stage' ? find(t.stage) : h;
-    if (!move(c, target, dt)) return;
+    if (!move(c, target, dt, level(h).speed)) return;
     c.wait += dt;
-    if (c.wait < (target === h ? LIFT[h.type] : 0.1)) return;
+    if (c.wait < (target === h ? LIFT[h.type] / level(h).speed : 0.1)) return;
     c.wait = 0;
     if (!c.box) {
       c.box = t.colour;
@@ -439,6 +497,7 @@
       if (s.offers.length < RULES.maxOffers) s.offers.push(makeOffer(s));
     }
     stepShips(s);
+    autoBook(s);
     const idle = new Set();
     for (const b of s.buildings) if (b.carriers) for (const c of b.carriers) stepCarrier(s, b, c, dt, idle);
 
@@ -460,7 +519,7 @@
 
   root.PortSim = {
     COLOURS, W, H, QUAY, ROAD, BERTH_W, BERTH_H, BUILD, RULES,
-    newGame, migrate, step, build, canPlace, upgrade, nextLevel, level, worth, dailyCost, demolish, accept, decline, clashes, estimate, due, lateFee, holdUp, moversAt,
+    newGame, migrate, step, build, canPlace, upgrade, nextLevel, level, worth, dailyCost, demolish, accept, decline, clashes, estimate, plan, pace, due, lateFee, holdUp, moversAt,
     of, cranesAt, stagesAt, freeSlots, capacity, stock, sum,
   };
 })(typeof window === 'undefined' ? globalThis : window);

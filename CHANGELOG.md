@@ -2,6 +2,22 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.3.0] - 2026-12-31
+
+### Added
+
+- An auto-booker that books offers when they fit a berth and should leave on time. It reserves berth time by the estimate, by how long recent ships actually took, or by a fixed slot length, with a gap between ships
+- Speed upgrades for cranes, truck bays and sorters: 1.5x, then 2.25x
+
+### Changed
+
+- Upgrades are now two separate paths, Speed and Capacity, each with its own button. Existing upgrades count as Capacity and cost the same as before
+- The map marks upgrades with white squares for capacity and yellow arrows for speed
+- "Overlaps" now means the work is expected to clash, not just that two ships' stays cross
+- With the auto-booker on, the timeline shades the time reserved for each ship
+
+Saves from earlier versions carry on. Going back to an older version picks up that version's last save.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added
@@ -38,5 +54,6 @@ The first playable version.
 - Pause, 1x, 2x and 5x speed
 - Saving in the browser
 
+[0.3.0]: https://github.com/clincha/Port/releases/tag/v0.3.0
 [0.2.0]: https://github.com/clincha/Port/releases/tag/v0.2.0
 [0.1.0]: https://github.com/clincha/Port/releases/tag/v0.1.0
