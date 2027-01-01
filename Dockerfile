@@ -1,3 +1,3 @@
 FROM nginxinc/nginx-unprivileged:1.31.7-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY index.html style.css sim.js ui.js /usr/share/nginx/html/
+COPY index.html style.css data.js sim.js ui.js /usr/share/nginx/html/

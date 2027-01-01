@@ -2,6 +2,39 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.4.0] - 2027-01-01
+
+A rework of what the game is about. You now order cargo, process it and sell the result, instead of being paid to handle other people's boxes.
+
+### Added
+
+- Goods: logs, lumber, rice, fish and sushi, each with its own icon. Fish and sushi spoil
+- Factories: a sawmill turns logs into lumber, and a sushi kitchen turns rice and fish into sushi. Their movers fetch and deliver, so where you put them matters
+- Ordering: pick the cargo, how much, and when it arrives, days ahead. Orders can repeat
+- A local market. Trucks sell your spare goods, and prices dip when you sell a lot
+- Contracts, one at a time. They pay more than the market, and a ship collects the goods. The game works out what to order and by when
+- Trust, earned by delivering on time and lost by missing contracts. It opens rice, fish and the kitchen, and brings larger contracts
+- Bank loans, for getting out of trouble
+- Any building can be tapped to see what it is doing. Factories can be paused
+- A zoom button for the map on phones
+
+### Changed
+
+- A day takes 2 minutes at 1x, up from 30 seconds. Speeds are 1x, 3x and 8x
+- The timetable covers a week, and tapping it sets when the next ship arrives
+- New look: smaller controls, quieter colours and no pop-up money
+- On phones the map stays on screen, with everything else in tabs below it
+- Cranes, truck bays and sorters start with 2 movers
+- A ship that overstays by 2 days gives up and leaves, so a full yard can't block a berth for good
+
+### Removed
+
+- The auto-booker, replaced by repeat orders
+- Handling fees and ship offers
+- Speed and Capacity upgrades. One-off upgrades with trade-offs are planned to replace them
+
+Games from earlier versions don't carry over. They stay saved, and come back if you go back to v0.3.1.
+
 ## [0.3.1] - 2026-12-31
 
 ### Fixed

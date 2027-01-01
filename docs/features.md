@@ -1,95 +1,82 @@
 # Features
 
-What the game does as of v0.3.1. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.1.0](https://github.com/clincha/Port/blob/v0.1.0/docs/features.md).
+What the game does as of v0.4.0. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.3.1](https://github.com/clincha/Port/blob/v0.3.1/docs/features.md).
 
-## Booking ships
+![A busy port](images/v0.4.0/busy-port.png)
 
-![Booking an offer](images/v0.3.0/booking.png)
+## Goods
 
-Pick an offer on the right, then click a berth on the timeline.
+| Goods | Price | Takes to arrive | Notes |
+| --- | --- | --- | --- |
+| Logs | Buy at $14 | 3 days | |
+| Lumber | Sells for $16 | | 1 log makes 2, in 1.2 hours |
+| Rice | Buy at $9 | 4 days | Needs 3 trust |
+| Fish | Buy at $20 | 30 hours | Needs 3 trust. Spoils after 40 hours |
+| Sushi | Sells for $28 | | 1 rice and 1 fish make 2, in 1 hour. Spoils after 3 days |
 
-- The block is the ship's slot: when it arrives and how long it may stay.
-- The dark line is the estimate. The game runs the ship through a copy of your port with nothing else going on, so a busy port will take longer. If the work doesn't fit, the block says "Too slow".
-- If the work is expected to clash with another ship, the block says "Overlaps". You can still book it. The second ship waits at anchor, and its slot runs down while it does.
-- Past the end of its slot, a ship charges its late fee every hour, up to 125% of what it pays.
+## Contracts
 
-Offers grow as you serve more ships, up to 160 boxes. They disappear 3 hours before arrival.
+![A contract and its steps](images/v0.4.0/contract.png)
 
-## Auto-booking
+Contracts pay nearly twice the market price for a set amount by a set day. You can hold one at a time.
 
-![Auto-booker settings](images/v0.3.0/auto-booker.png)
+An accepted contract lists its steps: what to build, what to order and by when, and when to book the ship that collects it. Each button opens the right form already filled in. The dates are the latest that still meet the deadline. Going earlier leaves room for things to go wrong.
 
-Tick "Auto-book ships" and the game books offers for you. It only takes a ship if a berth is free when the ship arrives, the work won't run into the next ship, and it should leave on time. If several berths suit, it picks the quickest. You can still book by hand.
+- On time: full pay and 1 trust.
+- Late: 10% less for each day, and no trust.
+- Part of the order: paid for what was sent. Under 90% costs 1 trust.
+- 5 days late: the contract is lost, with a penalty of a quarter of its pay and 2 trust.
 
-"Reserve berth time by" sets how long it keeps the berth for each ship:
+Trust brings larger contracts. At 3 trust you can order rice and fish and build a sushi kitchen. Losing trust later doesn't lock them again.
 
-- **Estimated**: the estimated work time. Fits in the most ships, but a busy port can run over.
-- **Actual**: the estimate multiplied by how your last 6 ships really went. If they took 1.2 times as long as estimated, it reserves 1.2 times the estimate.
-- **Fixed**: the same number of hours for every ship. Ships that need longer are skipped.
+## Ordering ships
 
-"Gap between ships" adds spare hours between one ship and the next.
+![Ordering cargo](images/v0.4.0/ordering.png)
 
-While it is on, the darker part of each block on the timeline is the reserved time.
+Every order is a ship that needs time at a berth. Choose the cargo, the number of boxes and when it arrives. The outlined block on the timetable is the ship you are about to order. You can also tap the timetable to move it, or press "Next free slot".
 
-## Following a ship
+Each ship costs $90 on top of its cargo, paid when you order. A ship to collect a contract costs $60 and needs a day's notice.
 
-![Ships on the timeline](images/v0.3.0/ships.png)
+"Repeat" places the same order every few days until you stop it. If you can't pay for one, it is skipped.
 
-Each docked ship shows:
+## Timetable
 
-- **Booked**, **Estimate** and **So far**, in hours since it arrived. The estimate is fixed when it docks. On the timeline, the dark line is the estimate and the orange line is the time taken.
-- Boxes left to unload and load, by colour.
-- How many of the berth's movers are busy. If some are idle, it says why: the yard is full, or you are short of a colour. Short of a colour usually means you need more trucks.
+![Timetable](images/v0.4.0/timetable.png)
 
-"Recently left" compares the same three times for the last 6 ships, with what each one earned.
+Blue ships bring cargo, yellow ships collect contracts, and dashed ones are repeat orders that haven't been placed yet. The block is how long the ship should need.
 
-## Running the port
+A ship that stays longer costs $8 an hour. "Send away now" gets rid of it: a ship that brought cargo takes the rest away, and one collecting a contract leaves with what it has. After 2 days of overstaying, it leaves by itself.
 
-![A busy port](images/v0.3.0/busy-port.png)
+## Stock and the local market
 
-- **Cranes** move boxes between the ship and the yard. The black movers do the driving, so a closer yard is faster.
-- **Trucks** bring in colours your booked ships are short of, up to 18 hours early, and take away colours nobody has booked. Each trip costs $10. A ship that drops off red before another collects red saves you those trips.
-- **Sorters** move boxes from the yard into loading blocks, up to 24 hours before the ship they are for. They keep topping up while it loads. One sorter serves every berth.
+![Stock](images/v0.4.0/stock.png)
 
-If the yard fills up, trucks clear space by taking away boxes that no docked ship needs.
+Trucks sell everything ticked, apart from what your contract needs and the number you choose to keep. Each sale lowers that price a little, and it recovers over a few days. Selling logs, rice or fish as they are gets back half what you paid.
 
-## Building and upgrading
+Under $500, the bank lends $1,000. A quarter of what you earn goes to paying back $1,250.
 
-![Upgrading](images/v0.3.0/upgrading.png)
+## Buildings
 
 | Building | Cost | Per day | Where | What it does |
 | --- | --- | --- | --- | --- |
-| Berth | $1,200 | $60 | Against the quay | Room for one ship and up to 4 cranes |
-| Crane | $600 | $40 | Quay edge, below a berth | One mover between ship and yard |
-| Yard | $150 | $5 | Between quay and road | Stores 4 boxes |
-| Truck bay | $400 | $25 | Beside the road | One mover between yard and road |
-| Loading block | $200 | $5 | Directly below a crane | Holds 4 boxes for the next ship |
-| Sorter | $500 | $25 | Between quay and road | One mover from yard to loading blocks |
+| Berth | $1,800 | $14 | Against the quay | Room for one ship and up to 4 cranes |
+| Crane | $900 | $8 | Quay edge, below a berth | 2 movers between ship and yard |
+| Yard | $120 | $1 | Between quay and road | Stores 4 boxes |
+| Truck bay | $500 | $6 | Beside the road | 2 movers, sells to the local market |
+| Sawmill | $800 | $12 | Between quay and road | Logs into lumber, with 2 movers |
+| Sushi kitchen | $1,400 | $18 | Between quay and road | Rice and fish into sushi, with 2 movers |
+| Loading block | $300 | $2 | Directly below a crane | Holds 4 boxes for the next ship out |
+| Sorter | $700 | $8 | Between quay and road | 2 movers that fill loading blocks |
 
-Upgrades come in two paths. You can mix them on one building. Choose a path and the map shows the prices.
+Movers drive to fetch and deliver every box, so short trips matter. Tap a building to see what it is doing or why it has stopped, to pause a factory, or to remove it for half its price.
 
-**Speed** makes movers drive and lift faster. It costs little to run.
+## On a phone
 
-| Building | 1.5x | 2.25x |
-| --- | --- | --- |
-| Crane | $500, +$5 a day | $1,100, +$15 a day |
-| Truck bay, sorter | $350, +$5 a day | $750, +$10 a day |
+<img src="images/v0.4.0/phone.png" alt="The game on a phone" width="300">
 
-**Capacity** adds movers or room. It does more for a busy berth, but costs more to run.
-
-| Building | First | Second |
-| --- | --- | --- |
-| Crane | $700 for 2 movers, +$30 a day | $1,600 for 4 movers, +$80 a day |
-| Truck bay, sorter | $500 for 2 movers, +$20 a day | $1,100 for 4 movers, +$55 a day |
-| Yard, loading block | $250 for 9 boxes, +$3 a day | $400 for 16 boxes, +$7 a day |
-
-The daily costs are the total added at that step, not on top of the step before. On the map, white squares are capacity upgrades and yellow arrows are speed upgrades.
-
-Removing a building pays back half of everything spent on it, once it has finished its work or emptied. You always keep at least one berth, crane, yard and truck bay.
-
-In debt you can't build or upgrade, but you can still take ships and remove buildings.
+The map stays at the top and the tabs below it hold everything else. "Zoom in" shows the map close up, and the Build tab zooms in by itself. Drag the map to move around.
 
 ## Keys
 
 - Space: pause or play
-- Esc: put down the current tool
+- Esc: put down the current building

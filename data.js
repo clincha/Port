@@ -33,10 +33,10 @@
   const RULES = {
     startMoney: 2500, startTrust: 0,
     speed: 8, lift: 0.25, handle: 0.1,
-    shipFee: 90, collectFee: 60, collectLead: 24, overstay: 8, minShip: 4, maxShip: 60,
+    shipFee: 90, collectFee: 60, collectLead: 24, overstay: 8, patience: 48, minShip: 4, maxShip: 60,
     rawResale: 0.5, saleDrop: 0.002, marketRecovery: 0.015,
-    offers: 3, offerLife: 60, contractPremium: 1.75, latePerDay: 0.1, giveUpAfter: 120, failPenalty: 0.25,
-    spareHours: 18, sorterLookahead: 30, freeForFactories: 2,
+    offers: 3, offerLife: 60, contractPremium: 1.9, latePerDay: 0.1, giveUpAfter: 120, failPenalty: 0.25, closeEnough: 0.9,
+    spareHours: 18, spareSlots: 4, sorterLookahead: 30, freeForFactories: 2,
     loan: 1000, loanRepay: 1250, loanShare: 0.25, refund: 0.5, logLength: 8,
   };
 

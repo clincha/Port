@@ -298,35 +298,45 @@
     return null;
   }
 
-  // Unbooks a ship that has not loaded anything, or dumps what is left on one that brought cargo.
+  // Unbooks a ship with nothing loaded, dumps what is left on one that brought cargo, or sends a half-full one off as it is.
   function sendAway(port, id) {
     const ship = port.ships.find(o => o.id === id);
     if (!ship) return 'That ship has gone';
-    if (ship.kind === 'in' ? ship.state === 'sailing' : ship.state === 'working') return ship.kind === 'in' ? 'It is still at sea' : 'It is already loading';
+    if (ship.kind === 'in' && ship.state === 'sailing') return 'It is still at sea';
+    if (ship.kind === 'out' && ship.state === 'working' && ship.left + ship.staged < ship.qty) { ship.leaving = true; return null; }
     port.ships = port.ships.filter(o => o !== ship);
-    for (const b of of(port, 'stage')) for (const box of b.boxes) if (box.ship === id) delete box.ship;
+    untag(port, ship);
     return null;
   }
+  const untag = (port, ship) => { for (const b of of(port, 'stage')) for (const box of b.boxes) if (box.ship === ship.id) delete box.ship; };
 
-  function settle(g, port, c, done) {
-    const late = Math.max(0, g.time - c.due), pay = done ? Math.round(c.pay * Math.max(0.3, 1 - Math.ceil(late / 24) * RULES.latePerDay)) : 0;
+  function settle(g, c, sent) {
+    const late = Math.max(0, g.time - c.due), share = sent / c.qty, done = share > 0, short = done && share < RULES.closeEnough;
+    const pay = done ? Math.round(c.pay * share * Math.max(0.3, 1 - Math.ceil(late / 24) * RULES.latePerDay)) : 0;
     g.contracts = g.contracts.filter(o => o !== c);
     if (done) {
       earn(g, pay, 'contracts');
       g.stats.delivered++;
-      g.stats.onTime += !late;
+      g.stats.onTime += !late && share === 1;
     } else {
       g.money -= c.pay * RULES.failPenalty;
       g.stats.penalties += c.pay * RULES.failPenalty;
     }
     const before = g.bestTrust;
-    g.trust = Math.max(0, g.trust + (!done ? -2 : late ? 0 : 1));
+    g.trust = Math.max(0, g.trust + (!done ? -2 : short ? -1 : late || share < 1 ? 0 : 1));
     g.bestTrust = Math.max(g.bestTrust, g.trust);
-    g.history.unshift({ customer: c.customer, good: c.good, qty: c.qty, pay, late, done });
+    g.history.unshift({ customer: c.customer, good: c.good, qty: c.qty, sent, pay, late });
     g.history.length = Math.min(g.history.length, RULES.logLength);
-    g.events.push({ type: done ? 'delivered' : 'failed', customer: c.customer, pay, late });
+    g.events.push({ type: done ? 'delivered' : 'failed', customer: c.customer, good: c.good, qty: c.qty, sent, pay, late });
     const opened = Object.values(BUILDINGS).filter(b => b.recipe && b.trust > before && b.trust <= g.bestTrust);
     if (opened.length) g.events.push({ type: 'unlocked', names: opened.map(b => b.name) });
+  }
+
+  // Everything that has to be bought to make a good from scratch, with the ships that bring it.
+  function costToMake(good, qty) {
+    const recipe = makes(good);
+    if (!recipe) return orderCost(good, qty);
+    return Object.entries(recipe.in).reduce((n, [k, per]) => n + costToMake(k, Math.ceil(qty / recipe.out[good]) * per), 0);
   }
 
   // Works a contract back from its deadline to the orders it needs.
@@ -345,7 +355,9 @@
       const arriveBy = Math.floor(shipBy - make - Math.min(RULES.spareHours, (GOODS[good].fresh || 99) / 3) - workHours(port, berth, Math.max(short, 1)));
       return { good, need, have, coming, short, arriveBy, orderBy: arriveBy - GOODS[good].lead };
     });
-    return { ready, finished: Math.min(c.qty, finished), make, load, shipBy, inputs, plants: plants.length, ship, builder: Object.keys(BUILDINGS).find(k => RECIPES[BUILDINGS[k].recipe]?.out[c.good]) };
+    const unrelated = of(port, 'yard').reduce((n, y) => n + y.boxes.filter(o => o.good !== c.good && !(o.good in recipe.in)).length, 0);
+    const yards = ship?.state === 'working' ? 0 : Math.max(0, Math.ceil((c.qty + RULES.spareSlots + unrelated - capacity(port)) / BUILDINGS.yard.slots));
+    return { yards, ready, finished: Math.min(c.qty, finished), make, load, shipBy, inputs, plants: plants.length, ship, builder: Object.keys(BUILDINGS).find(k => RECIPES[BUILDINGS[k].recipe]?.out[c.good]) };
   }
 
   // Jobs. Each returns { from, to, good } where both ends are buildings; a crane stands for its ship, a bay for its truck.
@@ -354,7 +366,7 @@
 
   function craneJob(g, port, crane, m) {
     const berth = berthOf(port, crane), ship = port.ships.find(o => o.state === 'working' && o.berth === berth?.id);
-    if (!ship) return null;
+    if (!ship || ship.leaving) return null;
     if (ship.kind === 'in') {
       if (!ship.left || freeSlots(port) <= (factories(port).length ? RULES.freeForFactories : 0)) return null;
       const yard = spaceFor(port, crane);
@@ -406,7 +418,7 @@
   }
 
   function sorterJob(g, port, b, m) {
-    for (const ship of port.ships.filter(o => o.kind === 'out' && o.left && o.arrival < g.time + RULES.sorterLookahead).sort((p, q) => p.arrival - q.arrival)) {
+    for (const ship of port.ships.filter(o => o.kind === 'out' && o.left && !o.leaving && o.arrival < g.time + RULES.sorterLookahead).sort((p, q) => p.arrival - q.arrival)) {
       const stage = nearest(m, stagesAt(port, byId(port, ship.berth)).filter(o => free(o) > 0));
       const yards = of(port, 'yard').some(y => loose(y, ship.good).length);
       if (!stage || !yards) continue;
@@ -501,7 +513,7 @@
         ship.berthed = g.time;
       }
       if (ship.state === 'sailing') continue;
-      if (g.time > ship.arrival + ship.slot) {
+      if (g.time > ship.arrival + ship.slot && ship.overstay < RULES.overstay * RULES.patience) {
         const fee = RULES.overstay * dt;
         ship.overstay += fee;
         g.money -= fee;
@@ -510,11 +522,15 @@
       const c = ship.contract && g.contracts.find(o => o.id === ship.contract);
       const dropped = ship.contract && !c;
       if (ship.state !== 'working' && !dropped) continue;
-      if (ship.busy || (!dropped && (ship.left || ship.staged))) continue;
+      if (!ship.leaving && g.time > Math.max(ship.berthed, ship.arrival) + ship.slot + RULES.patience) {
+        g.events.push({ type: 'gaveUp', kind: ship.kind, good: ship.good, berth: ship.berth });
+        ship.leaving = true;
+      }
+      if (ship.busy || (!dropped && !ship.leaving && (ship.left || ship.staged))) continue;
       port.ships = port.ships.filter(o => o !== ship);
-      for (const b of of(port, 'stage')) for (const box of b.boxes) if (box.ship === ship.id) delete box.ship;
-      if (c) settle(g, port, c, true);
-      else if (!dropped) g.events.push({ type: 'unloaded', good: ship.good, qty: ship.qty, fee: ship.overstay });
+      untag(port, ship);
+      if (c) { if (ship.left + ship.staged < ship.qty) settle(g, c, ship.qty - ship.left - ship.staged); }
+      else if (!dropped && !ship.left) g.events.push({ type: 'unloaded', good: ship.good, qty: ship.qty, fee: ship.overstay });
     }
   }
 
@@ -537,7 +553,7 @@
   function step(g, dt) {
     g.time += dt;
     topUpOffers(g);
-    for (const c of g.contracts) if (g.time > c.due + RULES.giveUpAfter) settle(g, g.ports.find(p => p.id === c.port), c, false);
+    for (const c of g.contracts) if (g.time > c.due + RULES.giveUpAfter) settle(g, c, 0);
     for (const port of g.ports) {
       const upkeep = dailyCost(port) * dt / 24;
       g.money -= upkeep;
@@ -584,7 +600,7 @@
 
   root.PortSim = {
     newGame, load, step, build, canPlace, demolish, order, checkOrder, orderCost, cancelStanding, borrow,
-    acceptContract, bookCollection, sendAway, checkCollection, plan, makes, timetable, clash, nextFree, slotFor, workHours,
+    acceptContract, bookCollection, sendAway, checkCollection, plan, makes, costToMake, timetable, clash, nextFree, slotFor, workHours,
     trade, price, saved, stock, held, madeBy, onTheWay, capacity, freeSlots, dailyCost, status, shipStatus, unlocked,
     of, byId, cranesAt, factories, width, height, sum,
   };

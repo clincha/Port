@@ -1,425 +1,559 @@
 {
-  const P = window.PortSim, $ = id => document.getElementById(id);
-  const T = 40, HOURS_PER_SECOND = 0.8, DT = 0.05, SAVES = ['port-3', 'port-2', 'port-mvp-1'];
-  const PAINT = { red: '#e0452f', yellow: '#f6bd2d', blue: '#3b62d9', green: '#35a56f' };
-  const BLURB = {
-    berth: 'one more ship at once', crane: 'moves boxes on and off', yard: 'stores 4 boxes', bay: 'trucks boxes in and out',
-    stage: 'holds boxes for the next ship', sorter: 'fills loading blocks early',
-  };
-  const UPGRADES = { speed: ['Speed', 'faster movers'], capacity: ['Capacity', 'more movers or room'] };
-  const TILE = { crane: '#ff6a2b', bay: '#9aa6a8', sorter: '#8d6bb5' };
-  const MOVER = { crane: '#16252c', bay: '#4a5a61', sorter: '#4d3270' };
-  const VIEW_BACK = 12, VIEW_AHEAD = 72, VIEW = VIEW_BACK + VIEW_AHEAD;
-  const canvas = $('map'), g = canvas.getContext('2d');
+  const P = window.PortSim, { GOODS, RECIPES, BUILDINGS, RULES, W, H, QUAY, ROAD } = window.PortData, $ = id => document.getElementById(id);
+  const T = 40, HOURS_PER_SECOND = 0.2, DT = 0.05, SAVE = 'port-4';
+  const BACK = 12, AHEAD = 156, VIEW = BACK + AHEAD;
+  const canvas = $('map'), g = canvas.getContext('2d'), main = document.querySelector('main');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // 24 by 24 drawings. A good without one gets a plain box in its colour.
+  const ART = {
+    log: '<rect x="1" y="12" width="19" height="9" rx="4.5" fill="#7a4f2c"/><rect x="4" y="3" width="19" height="9" rx="4.5" fill="#8d5f38"/><ellipse cx="18.5" cy="7.500" rx="4.500" ry="4.500" fill="#dfb681"/><ellipse cx="18.500" cy="7.500" rx="2" ry="2" fill="none" stroke="#a87443" stroke-width="1.200"/><ellipse cx="15.500" cy="16.500" rx="4.500" ry="4.500" fill="#dfb681"/><ellipse cx="15.500" cy="16.500" rx="2" ry="2" fill="none" stroke="#a87443" stroke-width="1.200"/>',
+    lumber: '<g stroke="#9b6b2f"><rect x="1.500" y="3.500" width="21" height="5" fill="#eac07a"/><rect x="1.500" y="9.500" width="21" height="5" fill="#dfae62"/><rect x="1.500" y="15.500" width="21" height="5" fill="#eac07a"/></g><path d="M5 6h9M9 12h10M4 18h8" stroke="#b98440"/>',
+    rice: '<path d="M8 3h8l-2 4c6 3 7 7 7 10 0 3-2 5-9 5s-9-2-9-5c0-3 1-7 7-10z" fill="#f4f0e2" stroke="#9c9477" stroke-width="1.300"/><path d="M8.500 7.200h7" stroke="#9c9477" stroke-width="2"/><path d="M12 18.500v-7M12 14c-3 0-4-1-4-3M12 14c3 0 4-1 4-3" stroke="#5f8b4c" stroke-width="1.800" fill="none"/>',
+    fish: '<path d="M1 6c4 1 5 3 6 4 3-4 7-5 10-4 3 1 5 3 6 6-1 3-3 5-6 6-3 1-7 0-10-4-1 1-2 3-6 4 2-4 2-8 0-12z" fill="#6f9fc4" stroke="#33587a" stroke-width="1.200"/><path d="M8 14c3 3 6 4 9 3s4-2 5-4c-5 1-9 1-14 1z" fill="#d8e6ef"/><circle cx="18" cy="10.500" r="1.400" fill="#1d3345"/>',
+    sushi: '<rect x="2" y="11" width="20" height="10" rx="4" fill="#fdfdf8" stroke="#a8a795" stroke-width="1.200"/><path d="M1 12C2 6 7 4 12 4s10 2 11 8c-4 2-18 2-22 0z" fill="#ee7d52"/><path d="M6 6l2 6M11 4.500l1.500 8M16 5l1.500 7.500" stroke="#fbc8ae" stroke-width="1.500"/><path d="M9.500 4.200h5v16.800h-5z" fill="#26392f" opacity=".92"/>',
+  };
+  const LOOK = { sawmill: ['#8a7a5c', '#a2906f'], kitchen: ['#8c4a43', '#a65d55'], bay: ['#8b9492'], sorter: ['#7c7490'] };
+  const TYPES = Object.keys(BUILDINGS);
+
   const cash = n => (n < 0 ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-GB');
-  const stamp = t => `Day ${Math.floor(t / 24) + 1}, ${String(Math.floor(t % 24)).padStart(2, '0')}:00`;
+  const when = t => `Day ${Math.floor(t / 24 + 1e-6) + 1}, ${String(Math.floor(t % 24 + 1e-6) % 24).padStart(2, '0')}:00`;
+  const due = t => t % 24 ? when(t) : `the end of Day ${t / 24}`;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const span = h => h < 24 ? plural(Math.max(1, Math.round(h)), 'hour') : plural(Math.round(h / 12) / 2, 'day');
+  const cap = s => s[0].toUpperCase() + s.slice(1);
+  const svg = k => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24">${ART[k] || '<rect x="2" y="2" width="20" height="20" rx="2" fill="#8b9492"/>'}</svg>`)}`;
+  const icon = k => `<img class="icon" src="${svg(k)}" alt="">`;
+  const some = (n, k) => `${n} ${GOODS[k].name}`;
 
-  let s, speed = 0, tool = null, picked = null, hover = null, notice = null, carry = 0, last = 0, confirmUntil = 0, painted = 0;
-  let seen = new Map(), leaving = [], floats = [], offersKey = '', rowsKey = '';
+  let s, port, speed = 0, tool = null, chosen = null, hover = null, notice = null, carry = 0, last = 0, painted = 0, pressing = false, close = false, sure = { id: null, until: 0 };
+  let seen = new Map(), leaving = [];
+  let draft = { good: 'log', qty: 16, arrival: 0, berth: null, every: 0, auto: true, contract: null };
 
-  function load() {
-    for (const key of SAVES) {
-      try { const found = P.migrate(JSON.parse(localStorage.getItem(key))); if (found) return found; } catch {}
-    }
-    return P.newGame();
+  const berths = () => [...P.of(port, 'berth')].sort((a, b) => a.x - b.x);
+  const berthName = id => `Berth ${berths().findIndex(b => b.id === id) + 1}`;
+  const say = (text, bad) => { notice = { text, bad, until: performance.now() + 6000 }; };
+  const save = () => { try { localStorage.setItem(SAVE, JSON.stringify(s)); } catch {} };
+  const shown = new WeakMap();
+  // Skipped mid-press, or the button being pressed would be swapped out before the click lands.
+  function put(el, html) {
+    if (pressing || shown.get(el) === html) return;
+    shown.set(el, html);
+    el.innerHTML = html;
   }
-  function save() { try { localStorage.setItem(SAVES[0], JSON.stringify(s)); } catch {} }
-
-  const berths = () => [...P.of(s, 'berth')].sort((a, b) => a.x - b.x);
-  const say = (text, bad) => { notice = { text, bad, until: performance.now() + 5000 }; };
 
   function setSpeed(n) {
     speed = n;
     for (const b of $('speeds').children) b.classList.toggle('on', +b.dataset.speed === n);
   }
-  function setTool(t) {
-    tool = tool === t ? null : t;
-    picked = null;
+  function setTab(name) {
+    main.dataset.tab = name;
+    zoom();
+    for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === name);
+    if (name !== 'build' && innerWidth <= 760) setTool(null);
+  }
+  // Phones see the whole port, or close up enough to tap one square.
+  function zoom(toggle) {
+    if (toggle) close = !close;
+    const near = close || main.dataset.tab === 'build', view = canvas.parentElement, was = main.classList.contains('near');
+    main.classList.toggle('near', near);
+    $('zoom').textContent = close ? 'Whole port' : 'Zoom in';
+    $('zoom').hidden = main.dataset.tab === 'build';
+    if (!near || was) return;
+    const middle = port.buildings.reduce((n, b) => n + b.x + P.width(b.type) / 2, 0) / port.buildings.length;
+    view.scrollLeft = middle / W * view.scrollWidth - view.clientWidth / 2;
+    view.scrollTop = view.scrollHeight * 0.28;
+  }
+  function setTool(type) {
+    tool = tool === type ? null : type;
+    if (tool) chosen = null;
+    hover = null;
     for (const b of $('tools').children) b.classList.toggle('on', b.dataset.tool === tool);
   }
 
-  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  function describe(b) {
-    const { name, paths } = P.BUILD[b.type], now = P.level(b);
-    const say = { speed: l => `${l.speed}x speed`, capacity: l => l.movers ? plural(l.movers, 'mover') : `${l.slots} boxes` };
-    const tracks = Object.keys(paths).filter(t => !paths[tool] || t === tool);
-    if (!tracks.length) return `${name}: no upgrades.`;
-    return `${name}: ` + tracks.map(t => {
-      const next = P.nextLevel(b, t);
-      return say[t](now) + (next ? `, ${say[t](next)} for ${cash(next.cost)} and ${cash(next.upkeep - (paths[t][b[t] - 1].upkeep))} more a day` : ' (top)');
-    }).join('. ') + '.';
-  }
+  // Hints, in order of how much they matter
 
   function hint() {
     if (notice && performance.now() < notice.until) return [notice.text, notice.bad];
-    if (tool === 'remove') return ['Click something to remove it for half its price. Click again to cancel.'];
-    if (UPGRADES[tool]) return [hover && under(hover) ? describe(under(hover)) : tool === 'speed'
-      ? 'Click a crane, truck bay or sorter to make its movers faster. Prices are on the map.' : 'Click a crane, truck bay or sorter for more movers, or storage for more room.'];
-    if (tool === 'stage') return ['Click directly below a crane to place its loading block. It needs a sorter to fill it.'];
-    if (tool) return [`Click the map to place a ${P.BUILD[tool].name.toLowerCase()}. Esc to stop.`];
-    if (picked) return ['Click a berth on the timeline to book it in. The dark line is the time the work needs.'];
-    if (s.money < 0) return ['You are in debt. Finish ships to earn your way out, or remove things for cash.', true];
-    if (!s.stats.served && !s.ships.length) return ['Pick an offer to book your first ship.'];
-    if (!s.stats.served && !speed) return ['Your ship is booked. Press 1x to start the clock.'];
-    if (!s.ships.length) return ['Nothing booked. Pick an offer.'];
-    if (hover && under(hover) && under(hover).type !== 'berth') return [describe(under(hover))];
-    if (P.of(s, 'stage').length && !P.of(s, 'sorter').length) return ['Loading blocks need a sorter to fill them.', true];
+    if (tool) return [`${BUILDINGS[tool].name}: ${BUILDINGS[tool].zone === 'crane' ? 'tap directly below a crane' : 'tap the map to place it'}. ${BUILDINGS[tool].movers ? 'Keep it near the yards it uses.' : ''}`];
+    for (const o of port.ships) if (o.state === 'working' && s.time > o.arrival + o.slot)
+      return [`The ${GOODS[o.good].name} ship at ${berthName(o.berth)} has overstayed: ${P.shipStatus(s, port, o).toLowerCase()}. It costs ${cash(RULES.overstay)} an hour.`, true];
+    if (s.money < 0) return ['You are in debt. Sell stock, finish a contract, or borrow from the bank under Stock.', true];
+    if (!P.factories(port).length) return ['Start by building a sawmill. It turns each box of logs into 2 of lumber.'];
+    const [c] = s.contracts;
+    if (!c && !port.ships.length && !s.stats.delivered) return ['Now accept a contract. The game works out what to order and when.'];
+    if (c && !s.stats.delivered && !port.ships.length) return ['Follow the steps in your contract, starting with the cargo it needs.'];
+    if (!speed && !s.stats.delivered && port.ships.length && port.ships.every(o => o.state === 'sailing')) return ['Your ship is on its way. Press 1x to start the clock.'];
+    if (s.stats.delivered && !s.stats.sales) return ['Order more than your contracts need. Trucks sell the spare lumber in town.'];
+    if (!c && !port.ships.length) return ['Nothing is on its way. Accept a contract or order cargo to sell.'];
     return [''];
   }
 
-  function book(berth) {
-    const offer = s.offers.find(o => o.id === picked);
-    if (!offer) return;
-    const err = P.accept(s, picked, berth.id);
-    if (err) return say(err, true);
-    picked = null;
-    say(`${offer.name} booked. Due ${stamp(offer.arrival)}.`);
-    save();
-  }
+  // Contracts
 
-  const chips = o => P.COLOURS.filter(c => o[c]).map(c =>
-    `<span class="chip" style="background:${PAINT[c]};color:${c === 'blue' ? '#fff' : '#16252c'}">${o[c]} ${c}</span>`).join('');
+  const step = (state, text, button = '') => `<li class="${state}"><i class="tick"></i><span>${text}</span>${button}</li>`;
 
-  function drawOffers() {
-    const key = s.offers.map(o => o.id).join() + '|' + picked;
-    if (key !== offersKey) {
-      offersKey = key;
-      $('offers').innerHTML = [...s.offers].sort((a, b) => a.arrival - b.arrival).map(o => `
-        <div class="offer ${o.id === picked ? 'sel' : ''}">
-          <button class="take" data-take="${o.id}" aria-pressed="${o.id === picked}">
-            <span class="top"><span>${o.name}</span><span>${cash(o.pay)}</span></span>
-            <span class="cargo"><span>Drops off</span><span class="chips">${chips(o.cargoIn)}</span></span>
-            <span class="cargo"><span>Collects</span><span class="chips">${chips(o.cargoOut)}</span></span>
-            Stays ${o.window}h, then ${cash(o.fee)} an hour late
-          </button>
-          <span class="when" data-when="${o.arrival}"></span><button class="no" data-no="${o.id}">Dismiss</button>
-        </div>`).join('') || '<p>No offers right now. More will come.</p>';
+  function currentContract(c) {
+    const p = P.plan(s, port, c), late = s.time > c.due;
+    const loaded = p.ship ? c.qty - p.ship.left - p.ship.staged - p.ship.busy : 0;
+    const steps = [];
+    if (!p.plants) steps.push(step('urgent', `Build a ${BUILDINGS[p.builder].name.toLowerCase()}`, `<button data-build="${p.builder}">Build</button>`));
+    if (p.yards) steps.push(step('urgent', `Add ${plural(p.yards, 'yard')}<br><span class="soft">${some(c.qty, c.good)} will not fit in what you have</span>`, '<button data-build="yard">Build</button>'));
+    for (const i of p.inputs) {
+      const next = port.ships.filter(o => o.kind === 'in' && o.good === i.good).sort((a, b) => a.arrival - b.arrival)[0];
+      if (i.short) {
+        const tooLate = s.time > i.orderBy;
+        const price = P.orderCost(i.good, i.short);
+        steps.push(step(tooLate ? 'urgent' : 'todo', `Order ${some(i.short, i.good)}<br>${s.money < price ? `<span class="bad">Costs ${cash(price)}. Sell stock or borrow first</span>` : tooLate ? '<span class="bad">This is now too late for the deadline</span>' : `<span class="soft">by ${when(i.orderBy)}</span>`}`, `<button data-order="${i.good}" data-need="${i.short}" data-by="${i.arriveBy}">Order</button>`));
+      } else if (i.need > i.have) steps.push(step('going', `${cap(GOODS[i.good].name)} on the way<br><span class="soft">${some(next.left, i.good)}, ${next.state === 'sailing' ? 'due ' + when(next.arrival) : 'here now'}</span>`));
+      else steps.push(step('done', `${cap(GOODS[i.good].name)} in hand`));
     }
-    for (const e of $('offers').querySelectorAll('[data-when]')) e.textContent = `Arrives in ${Math.ceil(e.dataset.when - s.time)}h`;
+    steps.push(step(p.finished >= c.qty ? 'done' : p.ready || P.madeBy(port, c.good) ? 'going' : 'todo', `Make ${some(c.qty, c.good)}<br><span class="soft">${p.ready} ready${p.finished < c.qty && p.plants ? `, about ${span(p.make)} of work left` : ''}</span>`));
+    if (!p.ship) {
+      const tooLate = s.time + RULES.collectLead > p.shipBy;
+      steps.push(step(tooLate ? 'urgent' : 'todo', `Book a ship to collect it<br>${tooLate ? '<span class="bad">It will be late</span>' : `<span class="soft">to arrive by ${when(p.shipBy)}</span>`}`, '<button data-collect>Book</button>'));
+    } else steps.push(step('going', p.ship.state === 'sailing' ? `Ship to collect it<br><span class="soft">due ${when(p.ship.arrival)}</span>` : `Loading at ${berthName(p.ship.berth)}<br><span class="soft">${loaded} of ${c.qty} on board</span>`));
+    return `<div class="card"><div class="line"><h2>${icon(c.good)} ${some(c.qty, c.good)}</h2><b>${cash(c.pay)}</b></div>
+      <div>${c.customer}<br><span class="${late ? 'bad' : ''}">${late ? `Late: was due ${due(c.due)}. Pays 10% less each day.` : `Due ${due(c.due)}`}</span></div>
+      <div class="bar"><i style="width:${p.finished / c.qty * 100}%"></i><i style="width:${p.ready / c.qty * 100}%"></i></div><ol>${steps.join('')}</ol></div>`;
   }
 
-  const pct = t => (t - s.time + VIEW_BACK) / VIEW * 100;
+  function drawContracts() {
+    const [c] = s.contracts;
+    put($('current'), c ? currentContract(c) : '<p>No contract at the moment. You can take one at a time.</p>');
+    put($('offers'), [...s.offers].sort((a, b) => a.id - b.id).map(o => `<div class="card">
+      <div class="line"><b>${icon(o.good)} ${some(o.qty, o.good)}</b><b>${cash(o.pay)}</b></div>
+      <div class="line"><span>${o.customer}<br><span class="soft">${plural(o.days, 'day')} to deliver, ${cash(o.pay / o.qty)} each<br>${Math.round(P.costToMake(o.good, o.qty) / 10) * 10 > s.money ? '<span class="bad">' : '<span>'}About ${cash(Math.round(P.costToMake(o.good, o.qty) / 10) * 10)} of cargo</span></span></span><button data-accept="${o.id}" ${c ? 'disabled' : ''}>Accept</button></div></div>`).join('') || '<p>No offers right now. More will come.</p>');
+    put($('history'), s.history.length ? `<h2>Finished</h2><table><tbody>${s.history.map(h => `<tr><td>${h.customer}<small>${h.sent === h.qty ? '' : h.sent + ' of '}${some(h.qty, h.good)}</small></td><td class="${h.late || h.sent < h.qty ? 'bad' : ''}">${!h.sent ? 'Missed' : h.sent < h.qty ? 'Short' : h.late ? plural(Math.ceil(h.late / 24), 'day') + ' late' : 'On time'}</td><td>${h.sent ? cash(h.pay) : ''}</td></tr>`).join('')}</tbody></table>` : '');
+  }
+
+  // The form for ordering cargo, or for booking a ship to collect a contract
+
+  const collecting = () => draft.contract && s.contracts.find(c => c.id === draft.contract);
+  const soonest = () => s.time + (collecting() ? RULES.collectLead : GOODS[draft.good].lead);
+  const amount = () => collecting()?.qty ?? draft.qty;
+
+  function bestBerth(from, qty, every) {
+    return berths().filter(b => P.cranesAt(port, b).length).map(b => ({ berth: b.id, arrival: P.nextFree(port, b, from, P.slotFor(port, b, qty), every) })).sort((a, b) => a.arrival - b.arrival)[0];
+  }
+  function openOrder(good, qty, from = 0) {
+    draft = { ...draft, good, qty: Math.min(RULES.maxShip, Math.max(RULES.minShip, qty)), every: 0, contract: null };
+    Object.assign(draft, bestBerth(Math.max(from, s.time + GOODS[good].lead), draft.qty), { auto: !from });
+    setTab('ships');
+  }
+  function openCollection() {
+    const [c] = s.contracts, p = P.plan(s, port, c);
+    const arriving = Math.max(0, ...p.inputs.flatMap(i => port.ships.filter(o => o.kind === 'in' && o.good === i.good && i.coming).map(o => o.arrival + o.slot)));
+    const ready = Math.max(s.time + RULES.collectLead, arriving + 1, (arriving || s.time) + p.make);
+    draft = { ...draft, contract: c.id, every: 0, auto: false, ...bestBerth(ready, c.qty) };
+    setTab('ships');
+  }
+  // Fresh goods should turn up with the rest of the recipe, not days before it.
+  function startOrder(good, need, by) {
+    if (!GOODS[good].fresh) return openOrder(good, need);
+    const [c] = s.contracts, others = P.plan(s, port, c).inputs.filter(i => i.good !== good && i.need > i.have);
+    const coming = others.map(i => Math.min(...port.ships.filter(o => o.kind === 'in' && o.good === i.good).map(o => o.arrival + o.slot)));
+    openOrder(good, need, Math.max(s.time + GOODS[good].lead, others.length ? Math.min(...coming, by) : 0));
+  }
+
+  function drawForm() {
+    if (draft.contract && (!collecting() || port.ships.some(o => o.contract === draft.contract))) draft.contract = null;
+    const c = collecting(), list = berths();
+    let berth = P.byId(port, draft.berth);
+    if (!berth) { berth = list[0]; draft.berth = berth.id; }
+    const qty = amount(), slot = P.slotFor(port, berth, qty);
+    if (draft.auto) draft.arrival = P.nextFree(port, berth, soonest(), slot, draft.every);
+    $('form-title').textContent = c ? 'Book a ship to collect' : 'Order cargo';
+    $('goods').hidden = $('qty-row').hidden = $('repeat-row').hidden = !!c;
+    $('cancel-book').hidden = !c;
+    put($('goods'), Object.entries(GOODS).filter(([, x]) => x.buy).map(([k, x]) => `<button type="button" data-good="${k}" class="${k === draft.good ? 'on' : ''}" ${P.unlocked(s, x) ? '' : 'disabled'}>${icon(k)} ${cap(x.name)}, ${cash(x.buy)}<small>${P.unlocked(s, x) ? `${span(x.lead)} to arrive${x.fresh ? `, lasts ${span(x.fresh)}` : ''}` : `Needs ${x.trust} trust`}</small></button>`).join(''));
+    if (document.activeElement !== $('qty')) $('qty').value = draft.qty;
+    $('arrival').textContent = when(draft.arrival);
+    put($('berth'), list.map((b, i) => `<option value="${b.id}">Berth ${i + 1}</option>`).join(''));
+    $('berth').value = draft.berth;
+    $('berth-row').hidden = list.length < 2;
+    $('repeat').value = draft.every;
+
+    const o = { good: draft.good, qty, arrival: draft.arrival, berth: draft.berth, every: draft.every, contract: draft.contract };
+    const err = c ? P.checkCollection(s, port, o) : P.checkOrder(s, port, o), hit = P.clash(port, berth, draft.arrival, slot, draft.every);
+    const notes = [];
+    if (err) notes.push(`<span class="bad">${err}.</span>`);
+    else if (hit) notes.push(`<span class="bad">Overlaps the ${GOODS[(hit.ship || hit.order).good].name} ship due ${when(hit.start)}. One would have to wait.</span>`);
+    else notes.push(`<span class="ok">The berth is free.</span>`);
+    notes.push(`It needs about ${span(slot)} at the berth.`);
+    const free = Math.max(0, P.freeSlots(port));
+    if (c) {
+      const p = P.plan(s, port, c);
+      if (draft.arrival > p.shipBy) notes.push(`<span class="bad">It would leave after the deadline, ${due(c.due)}.</span>`);
+    } else {
+      const made = Object.values(RECIPES).find(r => r.in[draft.good]);
+      if (qty > free) notes.push(`<span class="bad">You have ${plural(free, 'yard space')} free now.</span>`);
+      if (made && !P.factories(port, Object.keys(made.out)[0]).length) notes.push(`<span class="bad">Nothing here uses ${GOODS[draft.good].name} yet.</span>`);
+    }
+    put($('verdict'), notes.join(' '));
+    $('submit').textContent = c ? `Book for ${cash(RULES.collectFee)}` : `Order for ${cash(P.orderCost(draft.good, qty))}${draft.every ? ' a ship' : ''}`;
+    $('submit').disabled = !!err;
+    put($('standing'), port.standing.length ? `<h2>Repeat orders</h2>${port.standing.map(r => `<div class="card line"><span>${icon(r.good)} ${some(r.qty, r.good)} every ${plural(r.every / 24, 'day')}<br><span class="soft">${berthName(r.berth)}, next to order arrives ${when(r.next)}</span></span><button data-stop="${r.id}">Stop</button></div>`).join('')}` : '');
+  }
+
+  // Timetable
+
+  const pct = t => (t - s.time + BACK) / VIEW * 100;
   const wide = h => h / VIEW * 100;
-  const bar = (cls, from, hours) => Number.isFinite(hours) ? `<i class="${cls}" style="left:${pct(from)}%;width:${wide(hours)}%"></i>` : '';
-  const shown = t => Math.max(t, s.time - VIEW_BACK);
-  const slot = (start, to, cls) => `<div class="slot ${cls}" style="left:${pct(shown(start))}%;width:${wide(to - shown(start))}%"></div>`;
-  const label = (start, text, until) => `<b class="label" style="left:${pct(shown(start))}%;max-width:${wide(Math.max(0, until - shown(start)))}%">${text}</b>`;
-  const hours = h => h == null ? '…' : `${h < 9.95 ? h.toFixed(1) : Math.round(h)}h`;
-
-  function left(order, now) {
-    return P.COLOURS.filter(c => order[c]).map(c => now[c]
-      ? `<span class="chip" style="background:${PAINT[c]};color:${c === 'blue' ? '#fff' : '#16252c'}">${now[c]} of ${order[c]} ${c}</span>`
-      : `<span class="chip done">${c} done</span>`).join('');
+  function block(start, end, cls, label) {
+    const from = Math.max(start, s.time - BACK);
+    return `<div class="slot ${cls}" style="left:${pct(from).toFixed(2)}%;width:${wide(end - from).toFixed(2)}%">${label}</div>`;
   }
 
-  function shipDetail(ship) {
-    const took = s.time - ship.arrival;
-    const over = took > ship.window;
-    const times = `<span class="times"><b>${ship.name}</b>
-      <span>Booked <b>${ship.window}h</b></span>
-      <span>Estimate <b>${hours(ship.estimate)}</b></span>
-      <span class="${over ? 'over' : ''}">So far <b>${hours(took)}</b></span>
-      ${over ? `<span class="over">Late fee <b>${cash(P.lateFee(s, ship))}</b></span>` : ''}</span>`;
-    const { busy, total } = P.moversAt(s, ship), why = busy < total && P.holdUp(s, ship);
-    return `${times}<span class="cargo-left"><span>To unload</span>${left(ship.orderIn, ship.cargoIn)}<span>To load</span>${left(ship.orderOut, ship.cargoOut)}
-      <span class="${why ? 'over' : ''}">${busy} of ${plural(total, 'mover')} busy${why ? ', ' + why : ''}</span></span>`;
+  function berthDetail(b) {
+    const mine = port.ships.filter(o => o.berth === b.id).sort((p, q) => p.arrival - q.arrival), now = mine.find(o => o.state === 'working'), waiting = mine.filter(o => o.state === 'waiting');
+    if (!P.cranesAt(port, b).length) return '<span class="bad">Needs a crane before ships can use it</span>';
+    if (!now) return `<span class="soft">${mine.length ? `Free until ${when(mine[0].arrival)}` : 'Nothing booked'}</span>`;
+    const over = s.time > now.arrival + now.slot, left = now.left + now.staged + now.busy;
+    const text = now.kind === 'in' ? `${some(left, now.good)} left to unload` : `${now.qty - left} of ${some(now.qty, now.good)} loaded`;
+    const idle = now.busy ? '' : `, ${P.shipStatus(s, port, now).toLowerCase()}`;
+    const away = over ? `<button data-away="${now.id}">${sure.id === now.id && performance.now() < sure.until ? (now.kind === 'in' ? `Sure? Loses ${left} boxes` : now.left === now.qty ? 'Sure? Cancels this ship' : `Sure? Pays for ${now.qty - left} boxes`) : 'Send away now'}</button>` : '';
+    return `<span>${text}${idle}.${over ? ` <span class="bad">Overstay fees: ${cash(now.overstay)}.</span>` : ''}${waiting.length ? ` <span class="bad">${plural(waiting.length, 'ship')} waiting.</span>` : ''}</span>${away}`;
   }
 
-  function drawTimeline() {
-    const list = berths(), key = list.map(b => b.id).join();
-    if (key !== rowsKey) {
-      rowsKey = key;
-      $('rows').innerHTML = list.map((b, i) => `<div class="berth"><button data-berth="${b.id}"><span class="who">Berth ${i + 1}<small></small></span><span class="track"></span></button><div class="detail"></div></div>`).join('');
+  function drawBerths() {
+    const list = berths(), rows = $('rows');
+    if (rows.dataset.key !== list.map(b => b.id).join()) {
+      rows.dataset.key = list.map(b => b.id).join();
+      rows.innerHTML = list.map((b, i) => `<div class="berth"><span class="who">Berth ${i + 1}</span><div class="track" data-track="${b.id}"></div><div class="detail"></div></div>`).join('');
     }
-    let ticks = '';
-    const every = $('ticks').clientWidth < 420 ? 24 : 12;
-    for (let d = Math.ceil((s.time - VIEW_BACK) / every) * every; d < s.time + VIEW_AHEAD - (every === 24 ? 10 : 4); d += every)
-      if (d >= 0) ticks += `<span style="left:${pct(d)}%">${d % 24 ? '12:00' : 'Day ' + (d / 24 + 1)}</span>`;
-    $('ticks').innerHTML = ticks;
-    const offer = s.offers.find(o => o.id === picked);
+    let ticks = '', lines = '';
+    for (let d = Math.max(0, Math.ceil((s.time - BACK) / 24) * 24); d < s.time + AHEAD; d += 24) {
+      if (d < s.time + AHEAD - 14) ticks += `<span style="left:${pct(d).toFixed(2)}%">${$('ticks').clientWidth < 420 ? '' : 'Day '}${d / 24 + 1}</span>`;
+      lines += `<i class="day" style="left:${pct(d).toFixed(2)}%"></i>`;
+    }
+    put($('ticks'), ticks);
     list.forEach((b, i) => {
-      const row = $('rows').children[i], cranes = P.cranesAt(s, b);
-      row.classList.toggle('pick', !!offer && cranes.length > 0);
-      row.querySelector('small').textContent = cranes.length ? `${plural(cranes.length, 'crane')}, ${plural(cranes.reduce((n, c) => n + c.carriers.length, 0), 'mover')}` : 'Needs a crane';
-      const mine = s.ships.filter(o => o.berth === b.id);
-      const open = offer && cranes.length > 0, work = open ? P.estimate(s, offer, b) : 0;
-      const planned = P.plan(s, b, open ? offer : null);
-      const slots = (planned || [...mine, ...(open ? [offer] : [])].sort((p, q) => p.arrival - q.arrival).map(ship => ({ ship }))).filter(o => o.end !== Infinity);
-      let html = slots.filter(o => o.ship !== offer).map(({ ship: o, start, end }) => {
-        const late = s.time > P.due(o), docked = o.state === 'working';
-        return slot(o.arrival, Math.max(P.due(o), late ? s.time : 0), late ? 'late' : '') + (s.auto.on && planned ? slot(start, end, 'hold') : '')
-          + bar('est', docked ? o.berthed : o.state === 'waiting' ? s.time : o.arrival, docked ? o.estimate : P.estimate(s, o, b))
-          + (o.state === 'booked' ? '' : bar('took', o.arrival, s.time - o.arrival));
-      }).join('');
-      let verdict = '';
-      if (open) {
-        const n = slots.findIndex(o => o.ship === offer), clash = planned && n >= 0 && (slots[n].start > offer.arrival || slots[n + 1]?.ship.arrival < slots[n].end);
-        const slow = work > offer.window;
-        verdict = work == null ? 'Working it out…' : clash ? 'Overlaps' : slow ? 'Too slow' : `Book, ${hours(work)} work`;
-        html += slot(offer.arrival, P.due(offer), 'ghost' + (clash || slow ? ' clash' : '')) + bar('est', offer.arrival, work);
+      const blocks = P.timetable(port, b, s.time + AHEAD).map(({ start, end, ship, order }) => {
+        const o = ship || order, late = ship && s.time > end;
+        return block(start, late ? s.time : end, `${ship ? ship.kind : 'later'} ${late ? 'late' : ''}`, `${icon(o.good)} ${o.qty}`);
+      });
+      if (main.dataset.tab === 'ships' && draft.berth === b.id) {
+        const slot = P.slotFor(port, b, amount());
+        for (let t = draft.arrival, n = 0; n < (draft.every ? 7 : 1) && t < s.time + AHEAD; t += draft.every, n++)
+          blocks.push(block(t, t + slot, `ghost ${P.clash(port, b, t, slot) ? 'clash' : ''}`, icon(collecting()?.good || draft.good)));
       }
-      html += slots.map((o, n) => label(o.ship.arrival, o.ship === offer ? verdict : o.ship.name, slots[n + 1]?.ship.arrival ?? Infinity)).join('');
-      row.querySelector('.track').innerHTML = html + `<div class="now" style="left:${wide(VIEW_BACK)}%"></div>`;
-      const docked = mine.find(o => o.state === 'working'), waiting = mine.filter(o => o.state === 'waiting');
-      row.querySelector('.detail').innerHTML = (docked ? shipDetail(docked) : '')
-        + waiting.map(o => `<span class="over">${o.name} has waited ${hours(s.time - o.arrival)} of its ${o.window}h at anchor</span>`).join('');
+      put(rows.children[i].children[1], lines + blocks.join('') + `<i class="now" style="left:${wide(BACK).toFixed(2)}%"></i>`);
+      put(rows.children[i].children[2], berthDetail(b));
     });
-    $('log').hidden = !s.log.length;
-    $('left').innerHTML = s.log.map(o => `<tr><td>${o.name}</td><td>${o.window}h</td><td>${hours(o.estimate)}</td>
-      <td class="${o.took > o.window ? 'over' : ''}">${hours(o.took)}${o.waited > 0.5 ? ` <small>(${hours(o.waited)} waiting)</small>` : ''}</td><td>${cash(o.pay - o.fee)}</td></tr>`).join('');
   }
 
-  const AUTO_NOTES = {
-    estimated: () => 'Reserves the estimated work time. Fits in the most ships, but a busy port can run over.',
-    actual: () => `Reserves the estimate, adjusted by how your last ships really went. ${s.log.some(o => o.estimate) ? `They took ${P.pace(s).toFixed(1)}x the estimate.` : 'No ships to learn from yet.'}`,
-    fixed: () => `Reserves ${s.auto.fixed}h for every ship and skips any that need longer.`,
-  };
-  function drawAuto() {
-    const { on, mode, fixed, gap } = s.auto;
-    $('auto-on').checked = on;
-    $('auto-settings').hidden = !on;
-    for (const m of Object.keys(AUTO_NOTES)) $('auto-' + m).checked = m === mode;
-    $('auto-hours-row').hidden = mode !== 'fixed';
-    for (const [id, value] of [['auto-hours', fixed], ['auto-gap', gap]]) if (document.activeElement !== $(id)) $(id).value = value;
-    $('auto-note').textContent = on ? AUTO_NOTES[mode]() : 'Books offers for you when they fit a berth and should leave on time.';
+  // Stock, build and the selected building
+
+  function drawStock() {
+    const goods = Object.keys(GOODS).filter(k => P.unlocked(s, GOODS[k])), body = $('stock-rows');
+    if (body.dataset.key !== goods.join()) {
+      body.dataset.key = goods.join();
+      body.innerHTML = goods.map(k => `<tr data-row="${k}"><td>${icon(k)} ${cap(GOODS[k].name)}<small></small></td><td></td><td></td><td></td><td><input type="checkbox" data-sell="${k}" aria-label="Sell ${GOODS[k].name}"></td><td><input type="number" inputmode="numeric" min="0" data-keep="${k}" aria-label="Keep ${GOODS[k].name}"></td></tr>`).join('');
+    }
+    goods.forEach((k, i) => {
+      const cells = body.children[i].children, t = P.trade(port, k), need = P.saved(s, port, k);
+      const oldest = GOODS[k].fresh && Math.min(...port.buildings.flatMap(b => (b.boxes || []).filter(o => o.good === k).map(o => o.born + GOODS[k].fresh - s.time)));
+      cells[0].lastChild.textContent = [need ? `${need} for your contract` : '', Number.isFinite(oldest) ? `oldest spoils in ${span(oldest)}` : ''].filter(Boolean).join(', ');
+      cells[1].textContent = P.stock(port, k);
+      cells[2].textContent = P.onTheWay(port, k) + P.madeBy(port, k) || '';
+      cells[3].textContent = '$' + P.price(port, k).toFixed(1);
+      cells[3].className = t.level < 0.9 ? 'bad' : '';
+      cells[4].firstChild.checked = t.sell;
+      if (document.activeElement !== cells[5].firstChild) cells[5].firstChild.value = t.keep;
+    });
+    put($('bank'), `<h2>Bank</h2><p>${s.loan > 0 ? `You owe ${cash(s.loan)}. A quarter of what you earn goes towards it.` : `If you fall below ${cash(RULES.loan / 2)}, the bank lends ${cash(RULES.loan)} and takes back ${cash(RULES.loanRepay)} from what you earn.`}</p><button data-borrow ${s.money < RULES.loan / 2 ? '' : 'disabled'}>Borrow ${cash(RULES.loan)}</button>`);
+  }
+
+  function drawTools() {
+    put($('tools'), TYPES.map(t => `<button data-tool="${t}" title="${BUILDINGS[t].blurb}. ${cash(BUILDINGS[t].upkeep)} a day to run" ${P.unlocked(s, BUILDINGS[t]) ? '' : 'disabled'} class="${t === tool ? 'on' : ''} ${s.money < BUILDINGS[t].cost ? 'poor' : ''}">${BUILDINGS[t].name}<small>${P.unlocked(s, BUILDINGS[t]) ? cash(BUILDINGS[t].cost) : `Needs ${BUILDINGS[t].trust} trust`}</small></button>`).join(''));
+  }
+
+  function contents(boxes) {
+    const n = {};
+    for (const b of boxes) n[b.good] = (n[b.good] || 0) + 1;
+    return Object.entries(n).map(([k, v]) => some(v, k)).join(', ') || 'Empty';
+  }
+  function drawInspector() {
+    if (tool) return put($('inspector'), `<span><b>${BUILDINGS[tool].name}</b>: ${BUILDINGS[tool].blurb}. ${cash(BUILDINGS[tool].cost)} to build, ${cash(BUILDINGS[tool].upkeep)} a day.</span><button data-drop>Done</button>`);
+    const b = P.byId(port, chosen);
+    if (!b) return put($('inspector'), '<span class="soft">Tap a building to see what it is doing</span>');
+    const spec = BUILDINGS[b.type], recipe = RECIPES[spec.recipe];
+    const list = o => Object.entries(o).filter(([, n]) => n).map(([k, n]) => some(n, k)).join(', ');
+    const ship = b.type === 'berth' && port.ships.find(o => o.berth === b.id && o.state === 'working');
+    const text = b.boxes ? contents(b.boxes) + (b.closing ? '. Being removed' : '') : recipe ? `${P.status(s, port, b)}. ${list(b.input) ? `Holds ${list(b.input)}. ` : ''}${list(b.output) ? `${list(b.output)} to go out. ` : ''}` : b.type === 'berth' ? (ship ? P.shipStatus(s, port, ship) : 'No ship') : P.status(s, port, b);
+    const asking = sure.id === b.id && performance.now() < sure.until;
+    put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>: ${text}</span>${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`);
   }
 
   function drawPanels() {
     $('money').textContent = cash(s.money);
-    $('money').classList.toggle('debt', s.money < 0);
-    $('upkeep').textContent = `${cash(P.dailyCost(s))} a day to run`;
-    $('clock').textContent = stamp(s.time);
-    $('served').textContent = `${s.stats.onTime} of ${s.stats.served} on time`;
-    $('space').textContent = `${Math.max(0, P.freeSlots(s))} of ${P.capacity(s)}`;
-    $('restart').textContent = performance.now() < confirmUntil ? 'Sure? Click again' : 'New game';
+    $('money').classList.toggle('bad', s.money < 0);
+    $('upkeep').textContent = `${cash(P.dailyCost(port))} a day`;
+    $('trust').textContent = s.trust;
+    $('clock').textContent = when(s.time);
+    $('space').textContent = `${Math.max(0, P.freeSlots(port))} of ${P.capacity(port)}`;
+    $('restart').textContent = sure.id === 'restart' && performance.now() < sure.until ? 'Sure?' : 'New game';
     const [text, bad] = hint();
     if ($('hint').textContent !== text) $('hint').textContent = text;
     $('hint').classList.toggle('bad', !!bad);
-    for (const b of $('tools').children) if (P.BUILD[b.dataset.tool]) b.classList.toggle('poor', s.money < P.BUILD[b.dataset.tool].cost);
-    if (picked && !s.offers.some(o => o.id === picked)) picked = null;
-    drawAuto();
-    drawOffers();
-    drawTimeline();
+    drawTools();
+    drawInspector();
+    drawForm();
+    drawBerths();
+    if (main.dataset.tab === 'contracts') drawContracts();
+    if (main.dataset.tab === 'stock') drawStock();
   }
 
-  // Small squares are collected by colour and painted together, which phones draw far faster.
-  let batch = {};
-  const square = (x, y, size, fill) => { (batch[fill] ??= new Path2D()).rect(x, y, size, size); };
-  const flush = () => {
-    for (const fill in batch) { g.fillStyle = fill; g.fill(batch[fill]); }
-    batch = {};
-  };
+  // Map. Icons are drawn once per size and then copied, which phones do quickly.
+
+  const images = Object.fromEntries(Object.keys(GOODS).map(k => { const i = new Image(); i.onload = () => { sprites = {}; }; i.src = svg(k); return [k, i]; }));
+  let sprites = {}, scale = 1;
+  function goods(k, x, y, size) {
+    const key = k + size;
+    if (!sprites[key]) {
+      const c = sprites[key] = document.createElement('canvas');
+      c.width = c.height = Math.ceil(size * scale);
+      if (images[k].complete) c.getContext('2d').drawImage(images[k], 0, 0, c.width, c.height);
+    }
+    g.drawImage(sprites[key], x, y, size, size);
+  }
   const box = (x, y, w, h, r, fill) => { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = fill; g.fill(); };
-  const text = (t, x, y, fill, size = 15, weight = 600, align = 'center') => {
+  const text = (t, x, y, fill, size = 14, weight = 600, align = 'center') => {
     g.font = `${weight} ${size}px Overpass, "Segoe UI", sans-serif`;
     g.textAlign = align; g.fillStyle = fill; g.fillText(t, x, y);
   };
 
   function drawShip(ship, x, y) {
-    const n = ship.moves, size = n <= 24 ? 12 : n <= 50 ? 8 : n <= 90 ? 6 : 4, gap = size > 6 ? 2 : 1, len = Math.min(152, 84 + n * 2.2);
-    const l = x + (160 - len) / 2, top = y + 10, h = 58;
+    const n = ship.qty, size = n <= 21 ? 15 : n <= 40 ? 11 : 9, rows = Math.floor(48 / (size + 1)), cols = Math.ceil(n / rows), len = Math.min(156, Math.max(84, 46 + cols * (size + 1)));
+    const l = x + (160 - len) / 2, top = y + 10, h = 60;
     g.beginPath();
-    g.moveTo(l + 8, top); g.lineTo(l + len - 24, top);
-    g.quadraticCurveTo(l + len - 4, top + 6, l + len, top + h / 2);
-    g.quadraticCurveTo(l + len - 4, top + h - 6, l + len - 24, top + h);
-    g.lineTo(l + 8, top + h); g.quadraticCurveTo(l, top + h, l, top + h - 8); g.lineTo(l, top + 8); g.quadraticCurveTo(l, top, l + 8, top);
-    g.fillStyle = '#16252c'; g.fill();
-    box(l + 4, top + 12, 9, h - 24, 2, '#fff');
-    const cells = P.COLOURS.flatMap(c => [...Array(ship.cargoIn[c]).fill([c, 1]), ...Array(ship.cargoOut[c]).fill([c, 0])]).sort((a, b) => b[1] - a[1]);
-    const cols = Math.max(1, Math.floor((len - 38) / (size + gap)));
-    const outlines = {};
-    cells.forEach(([c, solid], i) => {
-      const bx = l + 18 + (i % cols) * (size + gap), by = top + 6 + Math.floor(i / cols) * (size + gap);
-      if (solid) return square(bx, by, size, PAINT[c]);
-      (outlines[c] ??= new Path2D()).rect(bx + 1, by + 1, size - 2, size - 2);
-    });
-    flush();
-    g.lineWidth = 1.5;
-    for (const c in outlines) { g.strokeStyle = PAINT[c]; g.stroke(outlines[c]); }
+    g.moveTo(l + 5, top); g.lineTo(l + len - 24, top);
+    g.quadraticCurveTo(l + len - 5, top + 6, l + len, top + h / 2);
+    g.quadraticCurveTo(l + len - 5, top + h - 6, l + len - 24, top + h);
+    g.lineTo(l + 5, top + h); g.quadraticCurveTo(l, top + h / 2, l + 5, top);
+    g.fillStyle = ship.kind === 'in' ? '#33444a' : '#6b4b35'; g.fill();
+    box(l + 6, top + 14, 12, h - 28, 2, '#e9e6dc');
+    box(l + 9, top + 24, 6, 12, 1, '#33444a');
+    box(l + 22, top + 5, cols * (size + 1) + 3, 50, 2, '#00000038');
+    const aboard = ship.kind === 'in' ? ship.left : ship.qty - ship.left - ship.staged - ship.busy;
+    for (let i = 0; i < aboard; i++) goods(ship.good, l + 24 + Math.floor(i / rows) * (size + 1), top + 7 + (i % rows) * (size + 1), size);
   }
 
-  function pips(b, x, y) {
-    for (let i = 1; i < b.capacity; i++) box(x + 6 + (i - 1) * 7, y - 4, 5, 5, 1, '#fff');
-    for (let i = 1; i < b.speed; i++) {
-      g.beginPath(); g.moveTo(x + 36 - i * 7, y - 5); g.lineTo(x + 42 - i * 7, y - 1.5); g.lineTo(x + 36 - i * 7, y + 2);
-      g.fillStyle = '#ffe08a'; g.fill();
-    }
+  function drawFactory(b, x, y) {
+    const [dark, light] = LOOK[b.type] || ['#6d7f86', '#84979e'], recipe = RECIPES[BUILDINGS[b.type].recipe], w = P.width(b.type) * T, h = P.height(b.type) * T;
+    box(x + 2, y + 2, w - 4, h - 4, 2, '#0000002e');
+    box(x + 3, y + 2, w - 6, h - 8, 2, dark);
+    for (let i = 0; i < 3; i++) box(x + 6, y + 5 + i * 12, w - 12, 10, 1, light);
+    const out = Object.keys(recipe.out)[0];
+    box(x + w / 2 - 15, y + 7, 30, 30, 15, '#fbfaf6');
+    goods(out, x + w / 2 - 11, y + 11, 22);
+    box(x + 7, y + 46, w - 14, 5, 1, '#00000055');
+    if (b.progress != null) box(x + 7, y + 46, Math.max(1, (w - 14) * b.progress), 5, 1, b.paused ? '#c9c4b2' : '#e9c46a');
+    let slot = 0;
+    for (const set of [b.input, b.output]) for (const k in set) for (let i = 0; i < set[k] && slot < 5; i++) goods(k, x + 6 + slot++ * 14, y + 55, 13);
   }
 
   function drawMap(dt) {
-    const scale = canvas.width / (P.W * T);
+    scale = canvas.width / (W * T);
     g.setTransform(scale, 0, 0, scale, 0, 0);
-    g.fillStyle = '#23708f'; g.fillRect(0, 0, 960, P.QUAY * T);
-    g.fillStyle = '#e4e6e0'; g.fillRect(0, P.QUAY * T, 960, 560);
-    g.fillStyle = '#c3c8c3'; g.fillRect(0, P.QUAY * T, 960, T);
-    g.fillStyle = '#16252c'; g.fillRect(0, P.QUAY * T - 3, 960, 5);
-    g.fillStyle = '#49555b'; g.fillRect(0, P.ROAD * T, 960, T);
-    g.strokeStyle = '#dfe3df'; g.lineWidth = 2; g.setLineDash([14, 14]);
-    g.beginPath(); g.moveTo(0, 13.5 * T); g.lineTo(960, 13.5 * T); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#4f7f8c'; g.fillRect(0, 0, W * T, QUAY * T);
+    g.fillStyle = '#dedbd0'; g.fillRect(0, QUAY * T, W * T, H * T);
+    g.fillStyle = '#c4c2b8'; g.fillRect(0, QUAY * T, W * T, T);
+    g.fillStyle = '#6e706b'; g.fillRect(0, QUAY * T - 4, W * T, 6);
+    g.fillStyle = '#6a6f70'; g.fillRect(0, ROAD * T, W * T, T);
+    g.strokeStyle = '#5b8b98'; g.lineWidth = 2; g.beginPath();
+    for (let i = 0; i < 26; i++) { const x = i * i * 89 % 960, y = 12 + i * 47 % 136; g.moveTo(x, y); g.lineTo(x + 14 + i % 4 * 6, y); }
+    g.stroke();
+    g.strokeStyle = '#d5d2c4'; g.setLineDash([14, 14]);
+    g.beginPath(); g.moveTo(0, (ROAD + 0.5) * T); g.lineTo(W * T, (ROAD + 0.5) * T); g.stroke(); g.setLineDash([]);
     if (tool) {
-      g.strokeStyle = '#16252c22'; g.lineWidth = 1; g.beginPath();
-      for (let x = 0; x <= P.W; x++) { g.moveTo(x * T, 0); g.lineTo(x * T, 520); }
-      for (let y = 0; y <= P.ROAD; y++) { g.moveTo(0, y * T); g.lineTo(960, y * T); }
+      g.strokeStyle = '#22292b1f'; g.lineWidth = 1; g.beginPath();
+      for (let x = 0; x <= W; x++) { g.moveTo(x * T, 0); g.lineTo(x * T, ROAD * T); }
+      for (let y = 0; y <= ROAD; y++) { g.moveTo(0, y * T); g.lineTo(W * T, y * T); }
       g.stroke();
     }
 
-    for (const b of s.buildings) {
+    for (const b of port.buildings) {
       const x = b.x * T, y = b.y * T;
       g.globalAlpha = b.closing ? 0.45 : 1;
-      if (b.type === 'berth') { box(x + 2, y + 6, 156, 72, 8, '#2f86a8'); text(`Berth ${berths().indexOf(b) + 1}`, x + 80, y + 26, '#cfe8f1'); }
-      if (b.boxes) {
-        square(x + 1, y + 1, 38, b.type === 'yard' ? '#fff' : '#ffd9c7');
-        const n = Math.sqrt(P.level(b).slots), pitch = 34 / n;
-        b.boxes.forEach((o, i) => square(x + 3.5 + (i % n) * pitch, y + 3.5 + Math.floor(i / n) * pitch, pitch - 1.5, PAINT[o.colour || o]));
+      if (b.type === 'berth') { box(x + 2, y + 5, 156, 73, 2, '#426f7c'); text(`Berth ${berths().indexOf(b) + 1}`, x + 150, y + 24, '#b9d2d8', 14, 600, 'right'); }
+      else if (b.boxes) {
+        box(x + 1, y + 1, 38, 38, 1, b.type === 'yard' ? '#f4f2ea' : '#e6d6b2');
+        b.boxes.forEach((o, i) => goods(o.good, x + 3 + (i % 2) * 18, y + 3 + Math.floor(i / 2) * 18, 16));
+      } else if (RECIPES[BUILDINGS[b.type].recipe]) drawFactory(b, x, y);
+      else if (b.type !== 'crane') {
+        box(x + 2, y + 2, 36, 36, 2, LOOK[b.type]?.[0] || '#8b9492');
+        if (b.type === 'bay') { box(x + 4, y + 47, 22, 17, 1, '#f4f2ea'); box(x + 27, y + 49, 9, 13, 2, '#8c4a43'); }
       }
-      if (b.type === 'bay') { box(x + 5, y + 46, 20, 16, 2, '#dfe3df'); box(x + 27, y + 47, 9, 14, 3, '#ff6a2b'); }
-      if (b.type === 'bay' || b.type === 'sorter') { box(x + 1, y + 1, 38, 38, 4, TILE[b.type]); pips(b, x, y + 36); }
       g.globalAlpha = 1;
     }
 
-    flush();
-
-    const ease = still ? 1 : 1 - Math.exp(-dt * 4 * Math.max(1, speed));
+    const ease = still ? 1 : 1 - Math.exp(-dt * 3 * Math.max(1, speed));
     let queue = 0;
-    for (const ship of s.ships) {
-      if (ship.state === 'booked') continue;
-      const berth = s.buildings.find(b => b.id === ship.berth);
-      const to = ship.state === 'working' ? { x: berth.x * T, y: berth.y * T } : { x: 800 - queue++ * 150, y: -8 };
-      const at = seen.get(ship.id) || { x: 1000, y: -8 };
+    for (const ship of port.ships) {
+      if (ship.state === 'sailing') continue;
+      const berth = P.byId(port, ship.berth);
+      const to = ship.state === 'working' ? { x: berth.x * T, y: berth.y * T } : { x: 800 - queue++ * 165, y: -6 };
+      const at = seen.get(ship.id) || { x: 1000, y: -6 };
       at.x += (to.x - at.x) * ease; at.y += (to.y - at.y) * ease; at.ship = ship;
       seen.set(ship.id, at);
     }
-    for (const [id, at] of seen) if (!s.ships.some(o => o.id === id)) { seen.delete(id); leaving.push(at); }
+    for (const [id, at] of seen) if (!port.ships.some(o => o.id === id)) { seen.delete(id); leaving.push(at); }
     leaving = leaving.filter(at => at.x > -200);
-    for (const at of leaving) { at.x -= dt * 260 * Math.max(1, speed); at.y += (-8 - at.y) * ease; drawShip(at.ship, at.x, at.y); }
+    for (const at of leaving) { at.x -= dt * 200 * Math.max(1, speed); at.y += (-6 - at.y) * ease; drawShip(at.ship, at.x, at.y); }
     for (const at of seen.values()) drawShip(at.ship, at.x, at.y);
-    for (const at of seen.values()) {
-      const { ship } = at, left = P.due(ship) - s.time;
-      if (ship.state !== 'working') { text(ship.name, at.x + 80, at.y + 84, '#fff', 13); continue; }
-      const { busy, total } = P.moversAt(s, ship), why = busy < total / 2 && P.holdUp(s, ship);
-      text(`${ship.name}, ${left >= 0 ? Math.ceil(left) + 'h left' : 'late -' + cash(P.lateFee(s, ship))}`, at.x + 80, at.y - (why ? 20 : 4), left >= 0 ? '#fff' : '#ffc3b3', 15, 800);
-      if (why) text(why[0].toUpperCase() + why.slice(1), at.x + 80, at.y - 3, '#ffe08a', 14);
-    }
 
-    for (const b of s.buildings) if (b.type === 'crane') {
+    for (const b of P.of(port, 'crane')) {
       const x = b.x * T, y = b.y * T;
       g.globalAlpha = b.closing ? 0.45 : 1;
-      box(x + 5, y + 8, 30, 26, 3, '#ff6a2b'); box(x + 16, y - 38, 8, 64, 2, '#ff6a2b'); box(x + 11, y - 40, 18, 6, 2, '#b8400f'); pips(b, x, y + 32);
+      box(x + 5, y + 6, 30, 28, 2, '#b98a3a'); box(x + 9, y + 10, 22, 20, 1, '#d5a754'); box(x + 17, y - 38, 6, 60, 1, '#b98a3a'); box(x + 12, y - 40, 16, 5, 1, '#7d5b20');
       g.globalAlpha = 1;
     }
-    const loads = [];
-    for (const b of s.buildings) if (b.carriers) {
-      const n = b.carriers.length, size = n === 1 ? 22 : n === 2 ? 17 : 14;
-      b.carriers.forEach((c, i) => {
-        const x = c.x * T + 20 + (n === 1 ? 0 : i % 2 ? 9 : -9) - size / 2, y = c.y * T + 20 + (n < 4 ? 0 : i > 1 ? 9 : -9) - size / 2;
-        square(x, y, size, MOVER[b.type]);
-        if (c.box) loads.push([x + 3, y + 3, size - 6, PAINT[c.box]]);
-      });
-    }
-    flush();
-    for (const load of loads) square(...load);
-    flush();
-    if (UPGRADES[tool]) for (const b of s.buildings) {
-      const next = P.nextLevel(b, tool);
-      if (!next || b.closing) continue;
-      box(b.x * T + 1, b.y * T + 11, 38, 18, 4, s.money >= next.cost ? '#1c6b45' : '#55666e');
-      text('$' + next.cost, b.x * T + 20, b.y * T + 25, '#fff', 13, 800);
-    }
-
-    if (hover && P.BUILD[tool]) {
-      const w = tool === 'berth' ? 4 : 1, h = tool === 'berth' ? 2 : 1;
-      g.globalAlpha = 0.6;
-      box(hover.x * T, hover.y * T, w * T, h * T, 5, P.canPlace(s, tool, hover.x, hover.y) ? '#c62f1d' : '#35a56f');
-      g.globalAlpha = 1;
-    }
-    if (hover && (tool === 'remove' || UPGRADES[tool])) {
-      const b = under(hover);
-      if (b) { g.strokeStyle = tool === 'remove' ? '#c62f1d' : '#16252c'; g.lineWidth = 3; g.strokeRect(b.x * T, b.y * T, (b.type === 'berth' ? 4 : 1) * T, (b.type === 'berth' ? 2 : 1) * T); }
-    }
-    floats = floats.filter(f => (f.age += dt) < 2.5);
-    for (const f of floats) { g.globalAlpha = Math.min(1, 2.5 - f.age); text(f.text, f.x, f.y - (still ? 0 : f.age * 16), f.bad ? '#ffc3b3' : '#fff', 24, 800); g.globalAlpha = 1; }
-  }
-
-  const under = p => s.buildings.find(b => b.type !== 'berth' ? b.x === p.x && b.y === p.y : p.x >= b.x && p.x < b.x + 4 && p.y >= b.y && p.y < b.y + 2);
-  function tile(e) {
-    const r = canvas.getBoundingClientRect();
-    const x = Math.floor((e.clientX - r.left) / r.width * P.W), y = Math.floor((e.clientY - r.top) / r.height * P.H);
-    return tool === 'berth' ? { x: Math.max(0, Math.min(P.W - 4, x - 1)), y: y < P.QUAY ? P.QUAY - 2 : y } : { x, y };
-  }
-
-  canvas.addEventListener('pointermove', e => { hover = tile(e); });
-  canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' || P.BUILD[tool]) hover = null; });
-  canvas.addEventListener('click', e => {
-    const p = tile(e), b = under(p);
-    if (picked && b?.type === 'berth') return book(b);
-    if (!tool) return;
-    const err = UPGRADES[tool] ? (b ? P.upgrade(s, b.id, tool) : 'Nothing there') : tool === 'remove' ? (b ? P.demolish(s, b.id) : 'Nothing there') : P.build(s, tool, p.x, p.y);
-    if (err) return say(err, true);
-    notice = null;
-    save();
-  });
-  $('tools').innerHTML = ['berth', 'crane', 'yard', 'bay', 'stage', 'sorter'].map(t =>
-    `<button data-tool="${t}">${P.BUILD[t].name} ${cash(P.BUILD[t].cost)}<small>${BLURB[t]}</small></button>`).join('') + Object.entries(UPGRADES).map(([t, [name, blurb]]) => `<button data-tool="${t}" class="up">${name} upgrade<small>${blurb}</small></button>`).join('') + '<button data-tool="remove">Remove<small>half price back</small></button>';
-  $('tools').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTool(b.dataset.tool); });
-  $('speeds').addEventListener('click', e => { if (e.target.dataset.speed) setSpeed(+e.target.dataset.speed); });
-  $('offers').addEventListener('click', e => {
-    const take = e.target.closest('[data-take]'), no = e.target.closest('[data-no]');
-    if (take) { const id = +take.dataset.take; if (tool) setTool(tool); picked = picked === id ? null : id; }
-    if (no) P.decline(s, +no.dataset.no);
-  });
-  $('rows').addEventListener('click', e => {
-    const row = e.target.closest('[data-berth]');
-    if (row && picked) book(s.buildings.find(b => b.id === +row.dataset.berth));
-  });
-  addEventListener('click', () => { painted = 0; });
-  $('auto').addEventListener('input', () => {
-    const number = (id, low, high, old) => $(id).value === '' ? old : Math.min(high, Math.max(low, Math.round(+$(id).value)));
-    Object.assign(s.auto, {
-      on: $('auto-on').checked, mode: Object.keys(AUTO_NOTES).find(m => $('auto-' + m).checked),
-      fixed: number('auto-hours', 4, 168, s.auto.fixed), gap: number('auto-gap', 0, 48, s.auto.gap),
+    for (const b of port.buildings) if (b.movers) b.movers.forEach((m, i) => {
+      if (BUILDINGS[b.type].recipe && !m.task) return;
+      const x = m.x * T + (i % 2 ? 21 : 3), y = m.y * T + 12;
+      box(x, y, 17, 17, 3, '#22292b');
+      if (m.box) goods(m.box.good, x + 1.5, y + 1.5, 14);
+      else box(x + 5, y + 5, 7, 7, 1, '#8d979a');
     });
+
+    const marked = P.byId(port, chosen);
+    if (marked) { g.strokeStyle = '#22292b'; g.lineWidth = 2; g.strokeRect(marked.x * T, marked.y * T, P.width(marked.type) * T, P.height(marked.type) * T); }
+    if (hover && tool) {
+      g.globalAlpha = 0.55;
+      box(hover.x * T, hover.y * T, P.width(tool) * T, P.height(tool) * T, 2, P.canPlace(s, port, tool, hover.x, hover.y) ? '#a8321f' : '#3b6e42');
+      g.globalAlpha = 1;
+    }
+  }
+
+  // Input
+
+  function tile(e) {
+    const r = canvas.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * W), y = Math.floor((e.clientY - r.top) / r.height * H);
+    return tool === 'berth' ? { x: Math.max(0, Math.min(W - 4, x - 1)), y: y < QUAY ? QUAY - 2 : y } : { x, y };
+  }
+  const under = p => port.buildings.find(b => p.x >= b.x && p.x < b.x + P.width(b.type) && p.y >= b.y && p.y < b.y + P.height(b.type));
+  function confirmed(id) {
+    if (sure.id === id && performance.now() < sure.until) { sure = { id: null, until: 0 }; return true; }
+    sure = { id, until: performance.now() + 4000 };
+    return false;
+  }
+  const attempt = (err, done) => { if (err) say(err + '.', true); else { notice = null; if (done) say(done); save(); } return !err; };
+
+  canvas.addEventListener('pointermove', e => { hover = e.pointerType === 'mouse' ? tile(e) : null; });
+  canvas.addEventListener('pointerleave', () => { hover = null; });
+  canvas.addEventListener('click', e => {
+    const p = tile(e);
+    if (tool) return attempt(P.build(s, port, tool, p.x, p.y));
+    chosen = under(p)?.id ?? null;
+  });
+
+  const ACTIONS = {
+    speed: v => setSpeed(+v),
+    tab: v => setTab(v),
+    tool: v => setTool(v),
+    zoom: () => zoom(true),
+    drop: () => setTool(null),
+    build: v => { setTab(innerWidth <= 760 ? 'build' : main.dataset.tab); if (tool !== v) setTool(v); },
+    accept: v => attempt(P.acceptContract(s, port, +v)),
+    order: (v, d) => startOrder(v, +d.need, +d.by),
+    collect: openCollection,
+    good: v => { draft.good = v; draft.auto = true; },
+    qty: v => { draft.qty = Math.min(RULES.maxShip, Math.max(RULES.minShip, draft.qty + +v)); },
+    hours: v => { draft.auto = false; draft.arrival = Math.max(Math.ceil(soonest()), Math.round(draft.arrival / 6) * 6 + +v); },
+    stop: v => { P.cancelStanding(port, +v); save(); },
+    away: v => { if (confirmed(+v)) attempt(P.sendAway(port, +v)); },
+    borrow: () => attempt(P.borrow(s), `Borrowed ${cash(RULES.loan)}.`),
+    pause: () => { const b = P.byId(port, chosen); b.paused = !b.paused; },
+    remove: () => { const b = P.byId(port, chosen); if (b.closing || confirmed(chosen)) attempt(P.demolish(s, port, chosen)); },
+  };
+  document.addEventListener('click', e => {
     painted = 0;
+    const button = e.target.closest('button');
+    if (button) for (const [k, v] of Object.entries(button.dataset)) ACTIONS[k]?.(v, button.dataset);
+    const track = e.target.closest('[data-track]');
+    if (track) {
+      const r = track.getBoundingClientRect();
+      if (main.dataset.tab !== 'ships') setTab('ships');
+      draft.berth = +track.dataset.track;
+      draft.auto = false;
+      draft.arrival = Math.max(Math.ceil(soonest()), Math.round(s.time - BACK + (e.clientX - r.left) / r.width * VIEW));
+    }
+  });
+  addEventListener('pointerdown', () => { pressing = true; });
+  for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => setTimeout(() => { pressing = false; }));
+  $('next-free').addEventListener('click', () => { draft.auto = true; });
+  $('cancel-book').addEventListener('click', () => { draft.contract = null; draft.auto = true; setTab('contracts'); });
+  $('qty').addEventListener('input', () => { const n = Math.round(+$('qty').value); if (n) draft.qty = n; painted = 0; });
+  $('qty').addEventListener('change', () => { draft.qty = Math.min(RULES.maxShip, Math.max(RULES.minShip, draft.qty)); $('qty').value = draft.qty; });
+  $('berth').addEventListener('change', () => { draft.berth = +$('berth').value; painted = 0; });
+  $('repeat').innerHTML = [0, 1, 2, 3, 4, 5, 7, 10].map(d => `<option value="${d * 24}">${d ? `Every ${d === 1 ? 'day' : d + ' days'}` : 'Just once'}</option>`).join('');
+  $('repeat').addEventListener('change', () => { draft.every = +$('repeat').value; painted = 0; });
+  $('form').addEventListener('submit', e => {
+    e.preventDefault();
+    const c = collecting(), o = { ...draft, qty: amount() };
+    if (c) { if (attempt(P.bookCollection(s, port, o), `Ship booked for ${when(o.arrival)}.`)) setTab('contracts'); return; }
+    if (!attempt(P.order(s, port, o), `${cap(some(o.qty, o.good))} ordered, due ${when(o.arrival)}.`)) return;
+    draft.auto = true;
+    draft.every = 0;
+    if (s.contracts.length) setTab('contracts');
+  });
+  $('stock-rows').addEventListener('input', e => {
+    const { sell, keep } = e.target.dataset;
+    if (sell) P.trade(port, sell).sell = e.target.checked;
+    if (keep) P.trade(port, keep).keep = Math.max(0, Math.round(+e.target.value) || 0);
     save();
   });
   $('restart').addEventListener('click', () => {
-    if (performance.now() > confirmUntil) { confirmUntil = performance.now() + 3000; return; }
-    confirmUntil = 0; seen.clear(); leaving = []; floats = []; picked = null; notice = null;
-    s = P.newGame(); setSpeed(0); save();
+    if (!confirmed('restart')) return;
+    seen.clear(); leaving = []; notice = null; chosen = null;
+    draft = { ...draft, good: 'log', berth: null, auto: true, contract: null, every: 0 };
+    s = P.newGame(); [port] = s.ports; setSpeed(0); setTab('contracts'); save();
   });
   addEventListener('keydown', e => {
-    if (e.key === 'Escape') { if (tool) setTool(tool); picked = null; }
-    if (e.key === ' ' && !e.target.closest('button, input')) { e.preventDefault(); setSpeed(speed ? 0 : 1); }
+    if (e.key === 'Escape') { setTool(null); chosen = null; }
+    if (e.key === ' ' && !e.target.closest('button, input, select')) { e.preventDefault(); setSpeed(speed ? 0 : 1); }
   });
   addEventListener('pagehide', save);
   setInterval(save, 3000);
 
-  const fit = new ResizeObserver(() => {
+  new ResizeObserver(() => {
     const w = Math.round(canvas.clientWidth * Math.min(2, devicePixelRatio || 1));
-    if (w && canvas.width !== w) { canvas.width = w; canvas.height = Math.round(w * P.H / P.W); }
-  });
-  fit.observe(canvas);
+    if (w && canvas.width !== w) { canvas.width = w; canvas.height = Math.round(w * H / W); sprites = {}; }
+  }).observe(canvas);
+
+  function tell(events) {
+    const spoiled = {};
+    for (const e of events) {
+      if (e.type === 'spoiled') spoiled[e.good] = (spoiled[e.good] || 0) + 1;
+      if (e.type === 'refused') say(`You could not pay for the repeat order of ${some(e.qty, e.good)}, so it was skipped.`, true);
+      if (e.type === 'unloaded') say(`${cap(some(e.qty, e.good))} unloaded${e.fee ? `, with ${cash(e.fee)} in overstay fees` : ''}.`, e.fee > 0);
+      if (e.type === 'delivered') say(e.sent < e.qty ? `${e.customer} got ${e.sent} of ${some(e.qty, e.good)} and paid ${cash(e.pay)}.` : `${e.customer} paid ${cash(e.pay)}${e.late ? ', less for being late' : '. Trust went up'}.`, e.late > 0 || e.sent < e.qty);
+      if (e.type === 'gaveUp') say(`The ${GOODS[e.good].name} ship at ${berthName(e.berth)} gave up waiting and left.`, true);
+      if (e.type === 'failed') say(`You missed the contract for ${e.customer}. They charged a penalty and trust fell.`, true);
+      if (e.type === 'unlocked') say(`Customers trust you enough to open a ${e.names.join(' and ').toLowerCase()}. New contracts will follow.`);
+    }
+    for (const k in spoiled) say(`${cap(some(spoiled[k], k))} spoiled.`, true);
+  }
 
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     for (carry += dt * speed * HOURS_PER_SECOND; carry >= DT; carry -= DT) P.step(s, DT);
-    for (const e of s.events.splice(0)) {
-      const b = s.buildings.find(o => o.id === e.berth);
-      if (e.type === 'booked') { say(`Auto-booked ${e.name} at Berth ${berths().indexOf(b) + 1}.`); continue; }
-      floats.push({ text: `${e.pay >= e.fee ? '+' : ''}${cash(e.pay - e.fee)}`, x: (b.x + 2) * T, y: 120, age: 0, bad: e.fee > 0 });
-      say(e.fee ? `${e.name} left late: ${cash(e.pay)} minus ${cash(e.fee)} in fees.` : `${e.name} left on time: ${cash(e.pay)}.`, e.fee > 0);
-    }
+    if (s.events.length) tell(s.events.splice(0));
     if (now - painted > 250) { painted = now; drawPanels(); }
     drawMap(dt);
-    P.workOnEstimates(4);
     requestAnimationFrame(frame);
   }
 
   function start(data) {
-    P.deferEstimates();
-    s = P.migrate(data) || load();
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(SAVE)); } catch {}
+    s = P.load(data) || P.load(saved) || P.newGame();
+    [port] = s.ports;
     setSpeed(0);
+    setTab('contracts');
     requestAnimationFrame(t => { last = t; frame(t); });
   }
   const hot = window.claude?.hot;

@@ -69,6 +69,8 @@ function planner(g) {
   }
   const stuck = port.ships.find(o => o.kind === 'in' && o.state === 'working' && g.time > o.arrival + o.slot + 12);
   if (stuck && P.freeSlots(port) <= 2) { P.sendAway(port, stuck.id); g.dumped = (g.dumped || 0) + 1; }
+  const waiting = port.ships.find(o => o.kind === 'out' && o.state === 'working' && !o.busy && g.time > o.arrival + o.slot + 24);
+  if (waiting && !P.madeBy(port, waiting.good) && port.ships.some(o => o.state === 'waiting')) P.sendAway(port, waiting.id);
   if (g.money < 0) P.borrow(g);
   const wish = n('yard') < 10 ? 'yard' : n('crane') < 2 ? 'crane' : g.bestTrust >= 3 && !n('kitchen') ? 'kitchen' : n('yard') < 16 ? 'yard' : n('berth') < 2 ? 'berth' : n('crane') < 4 ? 'crane' : n('stage') < 2 ? 'stage' : n('sorter') < 1 ? 'sorter' : n('yard') < 24 ? 'yard' : n('bay') < 2 ? 'bay' : null;
   if (wish && g.money > BUILDINGS[wish].cost + 450) {
@@ -83,6 +85,8 @@ test('following the plan makes money, builds trust and never jams', () => {
     const g = P.newGame(seed), daily = [];
     for (let day = 0; day < 90; day++) { run(g, 24, planner); daily.push(Math.round(g.money)); }
     assert.ok(Math.abs(balance(g) - g.money) < 0.01, 'money adds up');
+    assert.ok(g.stats.loans <= 5000, `seed ${seed} borrowed ${g.stats.loans}`);
+    assert.ok(P.of(g.ports[0], 'kitchen').length && P.of(g.ports[0], 'berth').length > 1, `seed ${seed} never grew`);
     assert.ok(g.stats.delivered >= 8, `seed ${seed} delivered ${g.stats.delivered}`);
     onTime += g.stats.onTime; delivered += g.stats.delivered;
     if (process.env.V) console.log(seed, `trust ${g.trust} delivered ${g.stats.onTime}/${g.stats.delivered} spoiled ${g.stats.spoiled} loans ${g.stats.loans} bt ${g.bestTrust} dumped ${g.dumped||0} sales ${Math.round(g.stats.sales)} contracts ${g.stats.contracts} |`, daily.filter((_, i) => i % 9 === 8).join(' '), '|', g.log.replace(/yard@\d+ /g, ''));
@@ -155,6 +159,38 @@ test('missing a contract hurts, and a loan always gets you going again', () => {
   assert.equal(P.borrow(g), null);
   assert.equal(money(), -300 + RULES.loan);
   assert.ok(P.borrow(g));
+});
+
+test('a stuck ship gives up, so nothing jams for good', () => {
+  const g = P.newGame(12), port = g.ports[0], [berth] = P.of(port, 'berth');
+  P.order(g, port, { good: 'log', qty: 40, arrival: 72, berth: berth.id });
+  P.acceptContract(g, port, g.offers[0].id);
+  P.bookCollection(g, port, { contract: g.contracts[0].id, berth: berth.id, arrival: 90 });
+  run(g, 240);
+  assert.equal(port.ships.length, 0);
+  assert.equal(g.contracts.length, 1, 'an empty ship leaves the contract open');
+  assert.ok(g.stats.penalties <= 2 * RULES.overstay * RULES.patience + 1);
+});
+
+test('the plan asks for yards when a contract will not fit', () => {
+  const g = P.newGame(13), port = g.ports[0];
+  P.acceptContract(g, port, g.offers[0].id);
+  g.contracts[0].qty = 28;
+  assert.equal(P.plan(g, port, g.contracts[0]).yards, 2);
+});
+
+test('a part-loaded ship can be sent off for part of the pay', () => {
+  const g = P.newGame(11), port = g.ports[0], [berth] = P.of(port, 'berth');
+  P.acceptContract(g, port, g.offers[0].id);
+  const [c] = g.contracts;
+  for (let i = 0; i < 4; i++) P.of(port, 'yard')[0].boxes.push({ good: 'lumber', born: 0 });
+  assert.equal(P.bookCollection(g, port, { contract: c.id, berth: berth.id, arrival: 24 }), null);
+  run(g, 30);
+  assert.equal(P.sendAway(port, port.ships[0].id), null);
+  run(g, 1);
+  assert.equal(port.ships.length + g.contracts.length, 0);
+  assert.equal(g.stats.contracts, Math.round(c.pay * 4 / c.qty));
+  assert.equal(g.trust, 0);
 });
 
 test('a flooded market pays less, then recovers', () => {
