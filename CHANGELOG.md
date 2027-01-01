@@ -2,6 +2,19 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.5.1] - 2027-01-01
+
+### Added
+
+- A row below the map shows how much of each good you have, and how much of that is reserved for contracts
+- Recipes are listed under Stock, and shown on each factory under Build and when you tap one. Offers say what they take to make
+
+### Changed
+
+- The Stock table counts everything in the port, including what is in factories and on the quay, and shows what is reserved and still missing
+
+Games from v0.5.0 carry on.
+
 ## [0.5.0] - 2027-01-01
 
 ### Added

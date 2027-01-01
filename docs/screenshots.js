@@ -1,4 +1,4 @@
-// Usage: node docs/screenshots.js v0.5.0 [path to chromium]. Needs playwright.
+// Usage: node docs/screenshots.js v0.5.1 [path to chromium]. Needs playwright.
 const { mkdirSync } = require('node:fs');
 const { chromium } = require('playwright');
 require('../data.js');

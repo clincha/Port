@@ -1,7 +1,7 @@
 (function (root) {
   // Hours unless stated. A good with `buy` can be ordered; one with `price` is made to sell.
   const GOODS = {
-    log: { name: 'logs', buy: 14, lead: 72, trust: 0 },
+    log: { name: 'logs', one: 'log', buy: 14, lead: 72, trust: 0 },
     lumber: { name: 'lumber', price: 16, trust: 0, contract: 24 },
     rice: { name: 'rice', buy: 9, lead: 96, trust: 3 },
     fish: { name: 'fish', buy: 20, lead: 30, fresh: 48, trust: 3 },

@@ -10,7 +10,7 @@
 </head>
 <body>
 <header>
-  <h1>Port <small>v0.5.0</small></h1>
+  <h1>Port <small>v0.5.1</small></h1>
   <dl>
     <div><dt>Money</dt><dd id="money"></dd></div>
     <div><dt>Running cost</dt><dd id="upkeep"></dd></div>
@@ -28,6 +28,7 @@
     <p id="hint" role="status"></p>
     <div class="scroll"><canvas id="map" aria-label="Port map"></canvas></div>
     <button id="zoom" data-zoom>Zoom in</button>
+    <div id="have" role="group" aria-label="Goods in the port"></div>
     <div id="inspector"></div>
   </section>
   <nav id="tabs">
@@ -63,7 +64,10 @@
     <section id="movers"></section>
     <section id="stock">
       <h2>Stock and local market</h2>
-      <table><thead><tr><th>Goods</th><th>In yard</th><th>Coming</th><th>Price</th><th>Sell</th><th>Keep</th></tr></thead><tbody id="stock-rows"></tbody></table>
+      <table><thead><tr><th>Goods</th><th>Have</th><th>Coming</th><th>Price</th><th>Sell</th><th>Keep</th></tr></thead><tbody id="stock-rows"></tbody></table>
+      <p>Have counts everything in the port. The number beside the lock is how much of it is reserved for your contracts.</p>
+      <div id="recipes"></div>
+      <h2>Selling</h2>
       <p>Trucks sell ticked goods, apart from what your contracts need and the number you keep. Prices change every day, and the line shows the last two weeks. Selling a lot at once also lowers the price for a few days.</p>
       <div id="bank"></div>
     </section>
