@@ -28,7 +28,11 @@
   const svg = k => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24">${ART[k] || '<rect x="2" y="2" width="20" height="20" rx="2" fill="#8b9492"/>'}</svg>`)}`;
   const icon = k => `<img class="icon" src="${svg(k)}" alt="">`;
   const cheap = t => t <= 0.9 ? 'cheap' : t >= 1.1 ? 'dear' : 'normal';
-  const some = (n, k) => `${n} ${GOODS[k].name}`;
+  const some = (n, k) => `${n} ${n === 1 && GOODS[k].one || GOODS[k].name}`;
+  const LOCK = '<svg class="lock" viewBox="0 0 12 14" aria-hidden="true"><path d="M3 6V4a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.800"/><rect x="1" y="6" width="10" height="8" rx="1.500" fill="currentColor"/></svg>';
+  const list = (o, times = 1) => Object.entries(o).map(([k, n]) => some(n * times, k)).join(' + ');
+  const sums = o => Object.entries(o).map(([k, n]) => `${n}${icon(k)}`).join(' + ');
+  const recipeIcons = r => `<span class="recipe">${sums(r.in)} = ${sums(r.out)}</span>`;
 
   let s, port, speed = 0, tool = null, chosen = null, hover = null, notice = null, carry = 0, last = 0, painted = 0, pressing = 0, close = false, sure = { id: null, until: 0 };
   let seen = new Map(), leaving = [];
@@ -139,7 +143,7 @@
     const soon = spare + Math.min(...Object.entries(recipe.in).map(([k, per]) => Math.floor((unclaimed(k) + P.onTheWay(port, k)) / per))) * recipe.out[o.good];
     const notes = [o.rush ? `<b class="hurry">Rush job: ${span(o.hours)} to deliver</b>` : `${plural(o.days, 'day')} to deliver, ${cash(o.pay / o.qty)} each`];
     if (o.rush) notes.push(`You have ${spare} spare. ${soon < o.qty ? '<span class="bad">New cargo may not get here in time.</span> ' : ''}Offer ends in ${span(o.expires - s.time)}. Needs no slot`);
-    else notes.push(`<span class="${cost > s.money ? 'bad' : ''}">About ${cash(cost)} of cargo</span>`);
+    else notes.push(`Takes ${list(recipe.in, Math.ceil(o.qty / recipe.out[o.good]))}`, `<span class="${cost > s.money ? 'bad' : ''}">About ${cash(cost)} of cargo</span>`);
     if (o.rounds) notes.push(`${o.rounds} deliveries, ${span(o.every)} apart, then a ${cash(Math.round(o.pay * o.rounds * RULES.dealBonus / 10) * 10)} bonus`);
     const blocked = full && !o.rush;
     return `<div class="card ${o.rush ? 'rush' : ''}"><div class="line"><b>${icon(o.good)} ${some(o.qty, o.good)}</b><b>${cash(o.pay)}${o.rounds ? ' each time' : ''}</b></div>
@@ -310,27 +314,39 @@
     return `<svg class="spark" viewBox="0 0 54 16" aria-hidden="true"><path d="M0 ${y(1)}h54" class="mid"/><polyline points="${past.map((v, i) => `${(54 - (past.length - 1 - i) * 54 / (RULES.history - 1)).toFixed(1)},${y(v)}`).join(' ')}"/></svg>`;
   }
 
+  function drawGoods() {
+    const all = P.tally(s, port);
+    put($('have'), Object.keys(GOODS).filter(k => P.unlocked(s, GOODS[k])).map(k => `<button data-tab="stock" title="${cap(GOODS[k].name)}" aria-label="${some(all[k].have, k)}, ${all[k].reserved} reserved">${icon(k)}<b>${all[k].have}</b><span class="${all[k].reserved ? '' : 'none'}">${LOCK}${all[k].reserved}</span></button>`).join(''));
+  }
+  function drawRecipes() {
+    put($('recipes'), `<h2>Recipes</h2>${TYPES.filter(t => BUILDINGS[t].recipe).map(t => {
+      const b = BUILDINGS[t], r = RECIPES[b.recipe], built = P.factories(port).filter(f => f.type === t).length;
+      return `<div class="card line"><span>${recipeIcons(r)}<br>${list(r.in)} makes ${list(r.out)}<br><span class="soft">${b.name}, ${span(r.hours)} each time</span></span>${built ? `<span class="soft">${built} built</span>` : P.unlocked(s, b) ? `<button data-build="${t}">Build</button>` : `<span class="soft">Needs ${b.trust} trust</span>`}</div>`;
+    }).join('')}`);
+  }
+
   function drawStock() {
-    const goods = Object.keys(GOODS).filter(k => P.unlocked(s, GOODS[k])), body = $('stock-rows');
+    const all = P.tally(s, port), goods = Object.keys(GOODS).filter(k => P.unlocked(s, GOODS[k])), body = $('stock-rows');
     if (body.dataset.key !== goods.join()) {
       body.dataset.key = goods.join();
-      body.innerHTML = goods.map(k => `<tr data-row="${k}"><td>${icon(k)} ${cap(GOODS[k].name)}<small></small></td><td></td><td></td><td></td><td><input type="checkbox" data-sell="${k}" aria-label="Sell ${GOODS[k].name}"></td><td><input type="number" inputmode="numeric" min="0" data-keep="${k}" aria-label="Keep ${GOODS[k].name}"></td></tr>`).join('');
+      body.innerHTML = goods.map(k => `<tr data-row="${k}"><td><span class="recipe">${icon(k)} ${cap(GOODS[k].name)}</span><small></small></td><td></td><td></td><td></td><td><input type="checkbox" data-sell="${k}" aria-label="Sell ${GOODS[k].name}"></td><td><input type="number" inputmode="numeric" min="0" data-keep="${k}" aria-label="Keep ${GOODS[k].name}"></td></tr>`).join('');
     }
     goods.forEach((k, i) => {
-      const cells = body.children[i].children, t = P.trade(port, k), need = P.saved(s, port, k);
+      const cells = body.children[i].children, t = P.trade(port, k), { have, reserved, need } = all[k];
       const oldest = GOODS[k].fresh && Math.min(...port.buildings.flatMap(b => (b.boxes || []).filter(o => o.good === k).map(o => o.born + GOODS[k].fresh - s.time)));
-      cells[0].lastChild.textContent = [need ? `${need} for contracts` : '', Number.isFinite(oldest) ? `oldest spoils in ${span(oldest)}` : ''].filter(Boolean).join(', ');
-      cells[1].textContent = P.stock(port, k);
+      cells[0].lastChild.textContent = [need ? `needs ${need} more` : '', Number.isFinite(oldest) ? `oldest spoils in ${span(oldest)}` : ''].filter(Boolean).join(', ');
+      put(cells[1], `${have}${reserved ? `<small class="held">${LOCK} ${reserved}</small>` : ''}`);
       cells[2].textContent = P.onTheWay(port, k) + P.madeBy(port, k) || '';
       put(cells[3], `<span class="${t.level < 0.9 ? 'bad' : ''}">$${P.price(port, k).toFixed(1)}</span>${spark(t.past)}`);
       cells[4].firstChild.checked = t.sell;
       if (document.activeElement !== cells[5].firstChild) cells[5].firstChild.value = t.keep;
     });
+    drawRecipes();
     put($('bank'), `<h2>Bank</h2><p>${s.loan > 0 ? `You owe ${cash(s.loan)}. A quarter of what you earn goes towards it.` : `If you fall below ${cash(RULES.loan / 2)}, the bank lends ${cash(RULES.loan)} and takes back ${cash(RULES.loanRepay)} from what you earn.`}</p><button data-borrow ${s.money < RULES.loan / 2 ? '' : 'disabled'}>Borrow ${cash(RULES.loan)}</button>`);
   }
 
   function drawTools() {
-    put($('tools'), TYPES.map(t => `<button data-tool="${t}" title="${BUILDINGS[t].blurb}. ${cash(BUILDINGS[t].upkeep)} a day to run" ${P.unlocked(s, BUILDINGS[t]) ? '' : 'disabled'} class="${t === tool ? 'on' : ''} ${s.money < BUILDINGS[t].cost ? 'poor' : ''}">${BUILDINGS[t].name}<small>${P.unlocked(s, BUILDINGS[t]) ? cash(BUILDINGS[t].cost) : `Needs ${BUILDINGS[t].trust} trust`}</small></button>`).join('') + `<button data-tool="reserve" class="${tool === 'reserve' ? 'on' : ''}">Reserve yards<small>keep for one good</small></button>`);
+    put($('tools'), TYPES.map(t => `<button data-tool="${t}" title="${BUILDINGS[t].blurb}. ${cash(BUILDINGS[t].upkeep)} a day to run" ${P.unlocked(s, BUILDINGS[t]) ? '' : 'disabled'} class="${t === tool ? 'on' : ''} ${s.money < BUILDINGS[t].cost ? 'poor' : ''}">${BUILDINGS[t].name}<small>${P.unlocked(s, BUILDINGS[t]) ? cash(BUILDINGS[t].cost) : `Needs ${BUILDINGS[t].trust} trust`}${BUILDINGS[t].recipe ? ` ${recipeIcons(RECIPES[BUILDINGS[t].recipe])}` : ''}</small></button>`).join('') + `<button data-tool="reserve" class="${tool === 'reserve' ? 'on' : ''}">Reserve yards<small>keep for one good</small></button>`);
   }
   const choices = (chosen, id) => `<select id="${id}" aria-label="Keep for"><option value="">Anything</option>${Object.keys(GOODS).filter(k => P.unlocked(s, GOODS[k])).map(k => `<option value="${k}" ${k === chosen ? 'selected' : ''}>${cap(GOODS[k].name)}</option>`).join('')}</select>`;
 
@@ -341,13 +357,13 @@
   }
   function drawInspector() {
     if (tool === 'reserve') return put($('inspector'), `<span>Keep yards for</span>${choices(keepFor, 'keep-tool')}<button data-drop>Done</button>`);
-    if (tool) return put($('inspector'), `<span><b>${BUILDINGS[tool].name}</b>: ${BUILDINGS[tool].blurb}. ${cash(BUILDINGS[tool].cost)} to build, ${cash(BUILDINGS[tool].upkeep)} a day.</span><button data-drop>Done</button>`);
+    if (tool) return put($('inspector'), `<span><b>${BUILDINGS[tool].name}</b>: ${BUILDINGS[tool].recipe ? recipeIcons(RECIPES[BUILDINGS[tool].recipe]) : BUILDINGS[tool].blurb}. ${cash(BUILDINGS[tool].cost)} to build, ${cash(BUILDINGS[tool].upkeep)} a day.</span><button data-drop>Done</button>`);
     const b = P.byId(port, chosen);
-    if (!b) return put($('inspector'), '<span class="soft">Tap a building to see what it is doing</span>');
+    if (!b) return put($('inspector'), `<span class="soft">Tap a building to see what it is doing. ${LOCK} is reserved for contracts.</span>`);
     const spec = BUILDINGS[b.type], recipe = RECIPES[spec.recipe];
-    const list = o => Object.entries(o).filter(([, n]) => n).map(([k, n]) => some(n, k)).join(', ');
+    const inside = o => Object.entries(o).filter(([, n]) => n).map(([k, n]) => some(n, k)).join(', ');
     const ship = b.type === 'berth' && port.ships.find(o => o.berth === b.id && o.state === 'working');
-    const text = b.boxes ? contents(b.boxes) + (b.closing ? '. Being removed' : '') : recipe ? `${P.status(s, port, b)}. ${list(b.input) ? `Holds ${list(b.input)}. ` : ''}${list(b.output) ? `${list(b.output)} to go out. ` : ''}` : b.type === 'berth' ? (ship ? P.shipStatus(s, port, ship) : 'No ship') : P.status(s, port, b) || spec.blurb;
+    const text = b.boxes ? contents(b.boxes) + (b.closing ? '. Being removed' : '') : recipe ? `${recipeIcons(recipe)}. ${P.status(s, port, b)}. ${inside(b.input) ? `Holds ${inside(b.input)}. ` : ''}${inside(b.output) ? `${inside(b.output)} to go out. ` : ''}` : b.type === 'berth' ? (ship ? P.shipStatus(s, port, ship) : 'No ship') : P.status(s, port, b) || spec.blurb;
     const asking = sure.id === b.id && performance.now() < sure.until;
     put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>${text ? ': ' + text : ''}</span>${b.type === 'yard' ? `<span>Keep for</span>${choices(b.only, 'keep-yard')}` : ''}${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`);
   }
@@ -363,6 +379,7 @@
     const [text, bad] = hint();
     if ($('hint').textContent !== text) $('hint').textContent = text;
     $('hint').classList.toggle('bad', !!bad);
+    drawGoods();
     drawTools();
     drawInspector();
     drawForm();

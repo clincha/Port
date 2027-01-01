@@ -197,6 +197,19 @@
   // Boxes contracts still need, which the trucks must leave alone.
   const saved = (g, port, good) => plans(g, port).reduce((n, p) => n + (p.claims[good] || 0), 0);
 
+  // Everything in the port, wherever it is, and how much of it contracts have a claim on.
+  function tally(g, port) {
+    const claims = plans(g, port).map(p => p.claims), all = {};
+    for (const good of Object.keys(GOODS)) {
+      const loading = port.ships.reduce((n, o) => n + (o.kind === 'out' && o.good === good ? o.staged : 0), 0);
+      const inside = factories(port).reduce((n, b) => n + (b.input[good] || 0) + (b.coming[good] || 0) + (b.output[good] || 0), 0);
+      const open = stock(port, good) + held(port, good), need = claims.reduce((n, c) => n + (c[good] || 0), 0);
+      const made = factories(port).reduce((n, b) => n + (b.output[good] || 0), 0);
+      all[good] = { have: open + loading + inside, reserved: loading + Math.min(open + made, need), need: Math.max(0, need - open - made) };
+    }
+    return all;
+  }
+
   const trade = (port, good) => port.market[good] ??= { level: 1, trend: 1, past: [1], sell: GOODS[good].price != null, keep: 0 };
   const price = (port, good) => marketPrice(port, good) * trade(port, good).level;
   const buyPrice = (port, good) => GOODS[good].buy * trade(port, good).trend;
@@ -804,7 +817,7 @@
   root.PortSim = {
     newGame, load, step, build, canPlace, demolish, order, checkOrder, orderCost, cancelStanding, borrow,
     acceptContract, bookCollection, sendAway, checkCollection, plan, plans, contractSlots, reserve, roomFor, makes, costToMake, timetable, clash, nextFree, slotFor, workHours,
-    trade, price, buyPrice, buyMover, sellMover, moverRoom, prefer, passingSlot, takePassing, standingOf, levelOf, slotsUsed, saved, stock, held, madeBy, onTheWay, capacity, freeSlots, dailyCost, status, shipStatus, unlocked,
+    trade, price, buyPrice, buyMover, sellMover, moverRoom, prefer, passingSlot, takePassing, standingOf, levelOf, slotsUsed, saved, tally, stock, held, madeBy, onTheWay, capacity, freeSlots, dailyCost, status, shipStatus, unlocked,
     of, byId, cranesAt, factories, width, height, sum,
   };
 })(typeof window === 'undefined' ? globalThis : window);

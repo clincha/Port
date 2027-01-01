@@ -376,3 +376,19 @@ test('furniture is planned back to its logs', () => {
 });
 
 test('saves from earlier versions are left alone', () => { assert.equal(P.load({ v: 4 }), null); });
+
+test('the tally counts every box once and never reserves more than there is', () => {
+  const g = P.newGame(25), port = g.ports[0];
+  const first = P.tally(g, port);
+  assert.deepEqual([first.lumber.have, first.lumber.reserved, first.log.have], [30, 24, 8]);
+  run(g, 24 * 40, g => {
+    planner(g);
+    for (const [good, t] of Object.entries(P.tally(g, port))) {
+      assert.ok(t.reserved >= 0 && t.reserved <= t.have, `${good} ${JSON.stringify(t)}`);
+      const boxes = port.buildings.flatMap(b => b.boxes || []).filter(o => o.good === good && !o.taken).length;
+      const inside = P.factories(port).reduce((n, b) => n + (b.input[good] || 0) + (b.output[good] || 0), 0);
+      const moving = port.movers.filter(m => m.task?.good === good && m.task.to.type !== 'bay').length;
+      assert.equal(t.have, boxes + inside + moving, good);
+    }
+  });
+});
