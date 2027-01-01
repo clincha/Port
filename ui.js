@@ -3,6 +3,7 @@
   const T = 40, HOURS_PER_SECOND = 0.2, DT = 0.05, SAVE = 'port-5', SLOW = 'port-slow';
   const BACK = 12, AHEAD = 156, VIEW = BACK + AHEAD;
   const canvas = $('map'), g = canvas.getContext('2d'), main = document.querySelector('main');
+  const tabbed = matchMedia('(pointer: coarse), (max-width: 1000px)');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // 24 by 24 drawings. A good without one gets a plain box in its colour.
@@ -60,7 +61,7 @@
     main.dataset.tab = name;
     zoom();
     for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === name);
-    if (name !== 'build' && innerWidth <= 760) setTool(null);
+    if (name !== 'build' && tabbed.matches) setTool(null);
   }
   // Phones see the whole port, or close up enough to tap one square.
   function zoom(toggle) {
@@ -88,7 +89,7 @@
     if (tool === 'reserve') return [`Tap yards to keep them for ${keepFor ? GOODS[keepFor].name : 'anything'}.`];
     if (tool) return [`${BUILDINGS[tool].name}: ${BUILDINGS[tool].zone === 'crane' ? 'tap directly below a crane' : 'tap the map to place it'}. ${BUILDINGS[tool].recipe ? 'Keep it near the yards it uses.' : ''}`];
     for (const o of port.ships) if (o.state === 'working' && s.time > o.arrival + o.slot)
-      return [`The ${GOODS[o.good].name} ship at ${berthName(o.berth)} has overstayed: ${P.shipStatus(s, port, o).toLowerCase()}. It costs ${cash(RULES.overstay)} an hour.`, true];
+      return [`${cap(GOODS[o.good].name)} ship overstaying at ${berthName(o.berth)} for ${cash(RULES.overstay)} an hour: ${P.shipStatus(s, port, o).toLowerCase()}. Tap the berth to send it away.`, true];
     if (s.money < 0) return ['You are in debt. Sell stock, finish a contract, or borrow from the bank under Stock.', true];
     if (!P.factories(port).length) return ['Start by building a sawmill. It turns each box of logs into 2 of lumber.'];
     const [c] = s.contracts;
@@ -257,20 +258,23 @@
 
   function berthDetail(b) {
     const mine = port.ships.filter(o => o.berth === b.id).sort((p, q) => p.arrival - q.arrival), now = mine.find(o => o.state === 'working'), waiting = mine.filter(o => o.state === 'waiting');
-    if (!P.cranesAt(port, b).length) return '<span class="bad">Needs a crane before ships can use it</span>';
-    if (!now) return `<span class="soft">${mine.length ? `Free until ${when(mine[0].arrival)}` : 'Nothing booked'}</span>`;
+    if (!P.cranesAt(port, b).length) return { text: '<span class="bad">Needs a crane before ships can use it</span>' };
+    if (!now) return { text: mine.length ? `Free until ${when(mine[0].arrival)}` : 'Nothing booked' };
     const over = s.time > now.arrival + now.slot, left = now.left + now.staged, doing = P.shipStatus(s, port, now);
     const text = now.kind === 'in' ? `${some(left, now.good)} left to unload` : `${now.qty - left} of ${some(now.qty, now.good)} loaded`;
     const idle = /oading/.test(doing) ? '' : `. ${doing}`;
-    const away = over ? `<button data-away="${now.id}">${sure.id === now.id && performance.now() < sure.until ? (now.kind === 'in' ? `Sure? Loses ${left} boxes` : now.left === now.qty ? 'Sure? Cancels this ship' : `Sure? Pays for ${now.qty - left} boxes`) : 'Send away now'}</button>` : '';
-    return `<span>${text}${idle}.${over ? ` <span class="bad">Overstay fees: ${cash(now.overstay)}.</span>` : ''}${waiting.length ? ` <span class="bad">${plural(waiting.length, 'ship')} waiting.</span>` : ''}</span>${away}`;
+    return {
+      text: `${text}${idle}.${over ? ` <span class="bad">Overstay fees: ${cash(now.overstay)}.</span>` : ''}${waiting.length ? ` <span class="bad">${plural(waiting.length, 'ship')} waiting.</span>` : ''}`,
+      button: over ? `<button data-away="${now.id}">${sure.id === now.id && performance.now() < sure.until ? (now.kind === 'in' ? `Sure? Loses ${left} boxes` : now.left === now.qty ? 'Sure? Cancels this ship' : `Sure? Pays for ${now.qty - left} boxes`) : 'Send away now'}</button>` : '',
+    };
   }
 
   function drawBerths() {
     const list = berths(), rows = $('rows');
+    main.style.setProperty('--rows', Math.max(tabbed.matches ? 4 : 3, list.length));
     if (rows.dataset.key !== list.map(b => b.id).join()) {
       rows.dataset.key = list.map(b => b.id).join();
-      rows.innerHTML = list.map((b, i) => `<div class="berth"><span class="who">Berth ${i + 1}</span><div class="track" data-track="${b.id}"></div><div class="detail"></div></div>`).join('');
+      rows.innerHTML = list.map((b, i) => `<div class="berth"><button class="who" data-show="${b.id}">Berth ${i + 1}</button><div class="track" data-track="${b.id}"></div></div>`).join('');
     }
     let ticks = '', lines = '';
     for (let d = Math.max(0, Math.ceil((s.time - BACK) / 24) * 24); d < s.time + AHEAD; d += 24) {
@@ -289,7 +293,6 @@
           blocks.push(block(t, t + slot, `ghost ${P.clash(port, b, t, slot) ? 'clash' : ''}`, icon(collecting()?.good || draft.good)));
       }
       put(rows.children[i].children[1], lines + blocks.join('') + `<i class="now" style="left:${wide(BACK).toFixed(2)}%"></i>`);
-      put(rows.children[i].children[2], berthDetail(b));
     });
   }
 
@@ -362,10 +365,10 @@
     if (!b) return put($('inspector'), `<span class="soft">Tap a building to see what it is doing. ${LOCK} is reserved for contracts.</span>`);
     const spec = BUILDINGS[b.type], recipe = RECIPES[spec.recipe];
     const inside = o => Object.entries(o).filter(([, n]) => n).map(([k, n]) => some(n, k)).join(', ');
-    const ship = b.type === 'berth' && port.ships.find(o => o.berth === b.id && o.state === 'working');
-    const text = b.boxes ? contents(b.boxes) + (b.closing ? '. Being removed' : '') : recipe ? `${recipeIcons(recipe)}. ${P.status(s, port, b)}. ${inside(b.input) ? `Holds ${inside(b.input)}. ` : ''}${inside(b.output) ? `${inside(b.output)} to go out. ` : ''}` : b.type === 'berth' ? (ship ? P.shipStatus(s, port, ship) : 'No ship') : P.status(s, port, b) || spec.blurb;
+    const berth = b.type === 'berth' && berthDetail(b);
+    const text = b.boxes ? contents(b.boxes) + (b.closing ? '. Being removed' : '') : recipe ? `${recipeIcons(recipe)}. ${P.status(s, port, b)}. ${inside(b.input) ? `Holds ${inside(b.input)}. ` : ''}${inside(b.output) ? `${inside(b.output)} to go out. ` : ''}` : berth ? berth.text : P.status(s, port, b) || spec.blurb;
     const asking = sure.id === b.id && performance.now() < sure.until;
-    put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>${text ? ': ' + text : ''}</span>${b.type === 'yard' ? `<span>Keep for</span>${choices(b.only, 'keep-yard')}` : ''}${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`);
+    put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>${text ? ': ' + text : ''}</span>${b.type === 'yard' ? `<span>Keep for</span>${choices(b.only, 'keep-yard')}` : ''}${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}${berth?.button || ''}${berth?.button ? '' : `<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`}`);
   }
 
   function drawPanels() {
@@ -545,7 +548,8 @@
     tool: v => setTool(v),
     zoom: () => zoom(true),
     drop: () => setTool(null),
-    build: v => { setTab(innerWidth <= 760 ? 'build' : main.dataset.tab); if (tool !== v) setTool(v); },
+    show: v => { setTool(null); chosen = +v; },
+    build: v => { setTab(tabbed.matches ? 'build' : main.dataset.tab); if (tool !== v) setTool(v); },
     accept: v => attempt(P.acceptContract(s, port, +v)),
     order: (v, d) => startOrder(v, +d.need, +d.by, +d.for),
     collect: v => openCollection(v),
@@ -619,6 +623,7 @@
     if (e.key === 'Escape') { setTool(null); chosen = null; }
     if (e.key === ' ' && !e.target.closest('button, input, select')) { e.preventDefault(); setSpeed(speed ? 0 : 1); }
   });
+  tabbed.addEventListener('change', () => { if (!tabbed.matches && main.dataset.tab === 'build') setTab('contracts'); });
   addEventListener('pagehide', save);
   setInterval(save, 3000);
 

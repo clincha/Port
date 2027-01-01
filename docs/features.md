@@ -1,8 +1,8 @@
 # Features
 
-What the game does as of v0.5.1. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
+What the game does as of v0.5.2. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
 
-![A busy port](images/v0.5.1/busy-port.png)
+![A busy port](images/v0.5.2/busy-port.png)
 
 ## Goods
 
@@ -20,7 +20,7 @@ These are the usual prices. They change every day, see [the market](#stock-and-t
 
 ## Contracts
 
-![A contract and its steps](images/v0.5.1/contract.png)
+![A contract and its steps](images/v0.5.2/contract.png)
 
 Contracts pay nearly twice the market price for a set amount by a set day. You can hold one at first, and one more for each office you build, up to 4.
 
@@ -53,7 +53,7 @@ The game slows to 1x when either turns up. You can switch that off under Contrac
 
 ## Movers
 
-![Movers](images/v0.5.1/movers.png)
+![Movers](images/v0.5.2/movers.png)
 
 Movers carry every box between the quay, yards, factories and trucks. Cranes only lift between the ship and the quay, and stop when the quay below them is full.
 
@@ -61,7 +61,7 @@ You start with 3. Each one costs $300, plus $4 a day, and a depot has room for 4
 
 ## Ordering ships
 
-![Ordering cargo](images/v0.5.1/ordering.png)
+![Ordering cargo](images/v0.5.2/ordering.png)
 
 Every order is a ship that needs time at a berth. Choose the cargo, the number of boxes and when it arrives. The outlined block on the timetable is the ship you are about to order. You can also tap the timetable to move it, or press "Next free slot".
 
@@ -75,15 +75,15 @@ Each ship costs $90 on top of its cargo, paid when you order. A ship to collect 
 
 ## Timetable
 
-![Timetable](images/v0.5.1/timetable.png)
+![Timetable](images/v0.5.2/timetable.png)
 
 Blue ships bring cargo, yellow ships collect contracts, and dashed ones are repeat orders that haven't been placed yet. The block is how long the ship should need.
 
-A ship that stays longer costs $8 an hour. "Send away now" gets rid of it: a ship that brought cargo takes the rest away, and one collecting a contract leaves with what it has. After 2 days of overstaying, it leaves by itself.
+A ship that stays longer costs $8 an hour. Tap its berth, on the map or by name on the timetable, and choose "Send away now" to get rid of it: a ship that brought cargo takes the rest away, and one collecting a contract leaves with what it has. After 2 days of overstaying, it leaves by itself.
 
 ## Stock and the local market
 
-![Stock](images/v0.5.1/stock.png)
+![Stock](images/v0.5.2/stock.png)
 
 The row below the map shows how much of each good is in the port, and beside the lock, how much of it your contracts need. Tap it to open Stock, which also lists what is still missing, what is coming, and every recipe. Factories under Build show their recipe too.
 
@@ -112,11 +112,13 @@ Choose "Reserve yards" under Build, pick the goods, then tap the yards to keep f
 
 Short trips matter, as movers drive to every box. Tap a building to see what it is doing or why it has stopped, to pause a factory, or to remove it for half its price.
 
-## On a phone
+## On a tablet or phone
 
-<img src="images/v0.5.1/phone.png" alt="The game on a phone" width="300">
+On touch screens, Build is a tab beside the others, which leaves room for the whole timetable on a tablet.
 
-The map stays at the top and the tabs below it hold everything else. "Zoom in" shows the map close up, and the Build tab zooms in by itself. Drag the map to move around.
+<img src="images/v0.5.2/phone.png" alt="The game on a phone" width="300">
+
+On a phone, the map stays at the top and the tabs below it hold everything else. "Zoom in" shows the map close up, and the Build tab zooms in by itself. Drag the map to move around.
 
 ## Keys
 
