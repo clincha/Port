@@ -2,6 +2,15 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.5.3] - 2027-01-01
+
+### Changed
+
+- Contracts are now short cards that show only the next thing to do, and how long is left. Tap one to see every step
+- Once its supplies are sorted and its ship is booked, a contract shrinks to two lines and moves below the ones that need you
+
+Games from v0.5.2 carry on.
+
 ## [0.5.2] - 2027-01-01
 
 ### Changed

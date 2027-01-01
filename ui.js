@@ -106,12 +106,25 @@
 
   // Contracts
 
-  const step = (state, text, button = '') => `<li class="${state}"><i class="tick"></i><span>${text}</span>${button}</li>`;
+  const opened = new Set();
+  const step = (state, text, button = '') => ({ state, button, html: `<li class="${state}"><i class="tick"></i><span>${text}</span>${button}</li>` });
+
+  // What a contract with nothing left to arrange is waiting for.
+  function progress(p, loaded) {
+    const { contract: c, ship } = p, late = s.time > c.due;
+    if (ship.state === 'working') return `Loading at ${berthName(ship.berth)}, ${loaded} of ${c.qty} on board`;
+    if (ship.state === 'waiting') return 'Ship waiting for its berth';
+    const comes = `ship due ${when(ship.arrival)}`;
+    if (!late && ship.arrival > p.shipBy) return `<span class="bad">May be late: ${comes}</span>`;
+    if (p.ready >= c.qty) return `Ready, ${comes}`;
+    const coming = p.inputs.filter(i => i.coming).map(i => GOODS[i.good].name);
+    return `${coming.length ? `${cap(coming.join(' and '))} on the way` : `${p.ready} of ${c.qty} made`}, ${comes}`;
+  }
 
   function contractCard(p) {
     const c = p.contract, late = s.time > c.due, loaded = p.ship ? c.qty - p.ship.left - p.ship.staged : 0;
     const steps = [], hand = [];
-    if (p.yards) steps.push(step(p.tight ? 'todo' : 'urgent', `Add ${plural(p.yards, 'yard')}<br><span class="soft">${p.tight ? 'This would fill almost every space' : `${some(c.qty, c.good)} will not fit as things stand`}</span>`, '<button data-build="yard">Build</button>'));
+    if (p.yards) steps.push({ yards: true, optional: p.tight, ...step(p.tight ? 'todo' : 'urgent', `Add ${plural(p.yards, 'yard')}<br><span class="soft">${p.tight ? 'This would fill almost every space' : `${some(c.qty, c.good)} will not fit as things stand`}</span>`, '<button data-build="yard">Build</button>') });
     for (const i of p.steps) {
       if (i.kind === 'make') {
         if (!i.plants) steps.push(step('urgent', `Build a ${BUILDINGS[i.builder].name.toLowerCase()}`, `<button data-build="${i.builder}">Build</button>`));
@@ -131,11 +144,15 @@
     steps.push(step(p.finished >= c.qty ? 'done' : p.ready || P.madeBy(port, c.good) ? 'going' : 'todo', `Make ${some(c.qty, c.good)}<br><span class="soft">${p.ready} ready${p.finished < c.qty && plants ? `, about ${span(p.make)} of work left` : ''}</span>`));
     if (!p.ship) {
       const tooLate = s.time + RULES.collectLead > p.shipBy;
-      steps.push(step(tooLate ? 'urgent' : 'todo', `Book a ship to collect it<br>${tooLate ? '<span class="bad">It will be late</span>' : `<span class="soft">to arrive by ${when(p.shipBy)}</span>`}`, `<button data-collect="${c.id}">Book</button>`));
+      steps.push({ booking: true, ...step(tooLate ? 'urgent' : 'todo', `Book a ship to collect it<br>${tooLate ? '<span class="bad">It will be late</span>' : `<span class="soft">to arrive by ${when(p.shipBy)}</span>`}`, `<button data-collect="${c.id}">Book</button>`) });
     } else steps.push(step('going', p.ship.state === 'sailing' ? `Ship to collect it<br><span class="soft">due ${when(p.ship.arrival)}</span>` : `Loading at ${berthName(p.ship.berth)}<br><span class="soft">${loaded} of ${c.qty} on board</span>`));
-    return `<div class="card ${c.rush ? 'rush' : ''}"><div class="line"><h2>${icon(c.good)} ${some(c.qty, c.good)}</h2><b>${cash(c.pay)}</b></div>
-      <div>${c.customer}${c.rush ? ', rush job' : c.rounds ? `, delivery ${c.round} of ${c.rounds}` : ''}<br><span class="${late ? 'bad' : ''}">${late ? `Late: was due ${due(c.due)}. Pays 10% less each day.` : `Due ${due(c.due)}`}</span></div>
-      <div class="bar"><i style="width:${p.finished / c.qty * 100}%"></i><i style="width:${p.ready / c.qty * 100}%"></i></div><ol>${steps.join('')}</ol></div>`;
+    const open = opened.has(c.id), jobs = steps.filter(o => o.button && !(o.optional || p.finished >= c.qty && o.yards)), rank = o => o.yards ? 2 : o.state === 'urgent' ? 0 : o.booking ? 3 : 1, [next] = [...jobs].sort((a, b) => rank(a) - rank(b));
+    const left = late ? `<span class="bad">Late by ${span(s.time - c.due)}</span>` : `Due in ${span(c.due - s.time)}`;
+    const brief = next ? `${left}${c.rush ? ', rush job' : ''}${jobs.length > 1 ? `, ${jobs.length} things to do` : ''}` : `${late ? `${left}. ` : ''}${progress(p, loaded)}`;
+    const full = `<div>${c.customer}${c.rush ? ', rush job' : c.rounds ? `, delivery ${c.round} of ${c.rounds}` : ''}<br><span class="${late ? 'bad' : ''}">${late ? `Late: was due ${due(c.due)}. Pays 10% less each day.` : `Due ${due(c.due)}`}</span></div>
+      <div class="bar"><i style="width:${p.finished / c.qty * 100}%"></i><i style="width:${p.ready / c.qty * 100}%"></i></div><ol>${steps.map(o => o.html).join('')}</ol>`;
+    return { waiting: !next, html: `<div class="card deal ${c.rush ? 'rush' : ''} ${next ? '' : 'set'}"><button class="head" data-fold="${c.id}" aria-expanded="${open}"><span class="line"><b>${icon(c.good)} ${some(c.qty, c.good)}</b><b>${cash(c.pay)}</b></span>${open ? '' : `<span class="brief">${brief}</span>`}</button>
+      ${open ? full : next ? `<ol>${next.html}</ol>` : ''}</div>` };
   }
 
   const unclaimed = good => Math.max(0, P.stock(port, good) - P.saved(s, port, good));
@@ -169,7 +186,8 @@
     const slots = P.contractSlots(port), used = P.slotsUsed(s), full = used >= slots, { max, cost } = BUILDINGS.office;
     const empty = Array.from({ length: Math.max(0, slots - used) }, () => '<div class="card slotcard soft">Free contract slot. Pick an offer below.</div>').join('');
     const locked = P.of(port, 'office').length < max ? `<div class="card slotcard line"><span>Want to hold ${slots + 1} contracts?<br><span class="soft">Build an office for ${cash(cost)}</span></span><button data-build="office">Build</button></div>` : '';
-    put($('current'), P.plans(s, port).map(contractCard).join('') + empty + locked);
+    const cards = P.plans(s, port).map(contractCard);
+    put($('current'), [...cards.filter(o => !o.waiting), ...cards.filter(o => o.waiting)].map(o => o.html).join('') + empty + locked);
     put($('offers'), s.offers.filter(o => !o.rush).sort((a, b) => a.id - b.id).map(o => offerCard(o, full)).join('') || '<p>No offers right now. More will come.</p>');
     put($('hurry'), s.offers.filter(o => o.rush).map(o => offerCard(o, full)).join('') + passingCard());
     const known = Object.entries(s.customers).filter(([, k]) => k.done || k.away > s.time).sort((a, b) => b[1].standing - a[1].standing);
@@ -548,6 +566,7 @@
     tool: v => setTool(v),
     zoom: () => zoom(true),
     drop: () => setTool(null),
+    fold: v => { if (!opened.delete(+v)) opened.add(+v); },
     show: v => { setTool(null); chosen = +v; },
     build: v => { setTab(tabbed.matches ? 'build' : main.dataset.tab); if (tool !== v) setTool(v); },
     accept: v => attempt(P.acceptContract(s, port, +v)),
