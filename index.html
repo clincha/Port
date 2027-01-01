@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Port</title>
-<meta name="claude:search" content="A top-down 2D port trading and processing game. The player orders cargo ships days ahead, turns logs into lumber and rice and fish into sushi in factories placed on a grid, sells to a local market by truck and ships contracts out by sea, planning it all on a berth timetable. Calm, dense management sim look with a muted harbour map and small goods icons. In the spirit of Anno and Transport Tycoon.">
+<meta name="claude:search" content="A top-down 2D port trading and processing game. The player orders cargo ships days ahead, turns logs into lumber, rice and fish into sushi, and lumber and steel into furniture in factories placed on a grid, sells to a local market by truck and ships contracts out by sea, planning it all on a berth timetable. Calm, dense management sim look with a muted harbour map and small goods icons. In the spirit of Anno and Transport Tycoon.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>Port <small>v0.4.1</small></h1>
+  <h1>Port <small>v0.5.0</small></h1>
   <dl>
     <div><dt>Money</dt><dd id="money"></dd></div>
     <div><dt>Running cost</dt><dd id="upkeep"></dd></div>
@@ -31,15 +31,18 @@
     <div id="inspector"></div>
   </section>
   <nav id="tabs">
-    <button data-tab="contracts">Contracts</button><button data-tab="ships">Ships</button><button data-tab="stock">Stock</button><button data-tab="build">Build</button>
+    <button data-tab="contracts">Contracts</button><button data-tab="ships">Ships</button><button data-tab="movers">Movers</button><button data-tab="stock">Stock</button><button data-tab="build">Build</button>
   </nav>
   <section id="build"><div id="tools" role="group" aria-label="Build"></div></section>
   <section id="berths" aria-label="Berth timetable"><div id="ticks"></div><div id="rows"></div></section>
   <aside>
     <section id="contracts">
+      <div id="hurry"></div>
       <div id="current"></div>
       <h2>Offers</h2>
       <div id="offers"></div>
+      <label class="check"><input type="checkbox" id="slow" checked> Slow to 1x for rush jobs and passing ships</label>
+      <div id="customers"></div>
       <div id="history"></div>
     </section>
     <section id="ships">
@@ -57,10 +60,11 @@
       <div id="recent"></div>
       <div id="standing"></div>
     </section>
+    <section id="movers"></section>
     <section id="stock">
       <h2>Stock and local market</h2>
       <table><thead><tr><th>Goods</th><th>In yard</th><th>Coming</th><th>Price</th><th>Sell</th><th>Keep</th></tr></thead><tbody id="stock-rows"></tbody></table>
-      <p>Trucks sell ticked goods, apart from what your contract needs and the number you keep. Selling a lot at once lowers the price. It recovers over a few days.</p>
+      <p>Trucks sell ticked goods, apart from what your contracts need and the number you keep. Prices change every day, and the line shows the last two weeks. Selling a lot at once also lowers the price for a few days.</p>
       <div id="bank"></div>
     </section>
   </aside>

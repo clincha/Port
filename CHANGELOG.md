@@ -2,6 +2,30 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.5.0] - 2027-01-01
+
+### Added
+
+- Movers are now separate. Buy them one at a time, house them in depots, and choose whether ships, factories or trucks come first. A Movers tab shows how busy they are
+- Prices change every day, for what you buy and what you sell. Each good shows its last two weeks
+- Rush jobs: small orders within about 3 days, for nearly double the usual pay. They don't use a contract slot
+- Passing ships with cargo at 45% off, if you have the berth and yards to take it
+- Regular customers. Deliver on time and they pay more and offer 3-delivery deals with a bonus. Let them down and they go elsewhere
+- Furniture, made from lumber and steel in a workshop. Needs 6 trust
+
+### Changed
+
+- Cranes only lift between ship and quay, and cost $700. They stop when the quay below them is full
+- Most buildings cost less to run
+- Fish lasts 2 days and sushi 4 days
+- Rush jobs and passing ships slow the game to 1x. This can be switched off
+
+### Removed
+
+- The sorter. Any mover fills loading blocks when there is nothing else to do
+
+Games from v0.4.1 don't carry over. They stay saved, and come back if you go back to v0.4.1.
+
 ## [0.4.1] - 2027-01-01
 
 ### Added

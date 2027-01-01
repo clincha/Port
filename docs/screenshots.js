@@ -1,4 +1,4 @@
-// Usage: node docs/screenshots.js v0.4.0 [path to chromium]. Needs playwright.
+// Usage: node docs/screenshots.js v0.5.0 [path to chromium]. Needs playwright.
 const { mkdirSync } = require('node:fs');
 const { chromium } = require('playwright');
 require('../data.js');
@@ -19,7 +19,9 @@ function busyPort() {
   add('yard', [10, 6], [11, 6], [12, 6], [13, 6], [14, 6], [15, 6], [16, 6], [17, 6], [18, 6], [18, 7]);
   add('office', [6, 9]);
   add('kitchen', [16, 9]);
-  add('sorter', [19, 7]);
+  add('depot', [9, 9]);
+  add('workshop', [18, 9]);
+  for (let i = 0; i < 4; i++) P.buyMover(g, port);
   add('bay', [15, 12]);
   const [one, two] = P.of(port, 'berth');
   const order = (good, qty, arrival, berth, every) => { const err = P.order(g, port, { good, qty, arrival, berth: berth.id, every }); if (err) throw Error(err); };
@@ -32,7 +34,11 @@ function busyPort() {
   P.acceptContract(g, port, offer.id);
   P.bookCollection(g, port, { contract: offer.id, berth: two.id, arrival: 145 });
   while (g.time < 147) P.step(g, 0.05);
-  Object.assign(g, { money: 2140, events: [] });
+  g.customers = { 'Hollis & Sons Builders': { standing: 5, done: 5, away: 0 }, 'Harbour Grill': { standing: 2, done: 2, away: 0 } };
+  g.offers = g.offers.filter(o => !o.rush);
+  g.offers.push({ id: g.nextId++, good: 'lumber', qty: 12, customer: 'Hollis & Sons Builders', rush: true, hours: 66, pay: 670, expires: g.time + 14 });
+  port.passing = { good: 'steel', qty: 16, cost: 265, expires: g.time + 12 };
+  Object.assign(g, { money: 2140, events: [], nextEvent: g.time + 48 });
   return g;
 }
 
@@ -40,7 +46,7 @@ function busyPort() {
   const browser = await chromium.launch({ executablePath });
   const open = async (options, save) => {
     const context = await browser.newContext({ deviceScaleFactor: 2, ...options });
-    if (save) await context.addInitScript(s => localStorage.setItem('port-4', s), JSON.stringify(save));
+    if (save) await context.addInitScript(s => localStorage.setItem('port-5', s), JSON.stringify(save));
     const tab = await context.newPage();
     tab.on('pageerror', e => { throw e; });
     await tab.goto(page);
@@ -60,6 +66,9 @@ function busyPort() {
   await busy.click('[data-speed="0"]');
   await shot(busy, 'busy-port');
   await busy.locator('#berths').screenshot({ path: `${out}timetable.png` });
+  await busy.click('#tabs [data-tab=movers]');
+  await busy.waitForTimeout(400);
+  await busy.locator('#movers').screenshot({ path: `${out}movers.png` });
   await busy.click('#tabs [data-tab=stock]');
   await busy.waitForTimeout(400);
   await busy.locator('#stock').screenshot({ path: `${out}stock.png` });
