@@ -1,6 +1,6 @@
 # Port
 
-A 2D top-down port game about trading and making things. Order cargo days ahead, turn logs into lumber and rice and fish into sushi, then sell it in town by truck or ship it out on a contract.
+A 2D top-down port game about trading and making things. Order cargo days ahead, turn logs into lumber, rice and fish into sushi, and lumber and steel into furniture, then sell it in town by truck or ship it out on a contract.
 
 Open `index.html` in a browser. There is no build step or engine.
 

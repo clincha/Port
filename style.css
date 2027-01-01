@@ -37,7 +37,7 @@ main{flex:1;min-height:0;display:grid;grid-template:auto auto 1fr/minmax(0,1fr) 
 #tabs [data-tab=build]{display:none}
 aside{grid-area:side;margin-top:38px;padding:0 16px 20px;background:var(--paper);border-left:1px solid var(--line);overflow-y:auto}
 aside>section{display:none}
-main[data-tab=contracts] #contracts,main[data-tab=ships] #ships,main[data-tab=stock] #stock{display:block}
+main[data-tab=contracts] #contracts,main[data-tab=ships] #ships,main[data-tab=movers] #movers,main[data-tab=stock] #stock{display:block}
 #hint{margin:0;height:32px;line-height:32px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 canvas{display:block;width:100%;max-width:calc((100vh - 350px)*24/14);aspect-ratio:24/14;touch-action:manipulation;cursor:pointer}
 #zoom{display:none}
@@ -70,9 +70,22 @@ canvas{display:block;width:100%;max-width:calc((100vh - 350px)*24/14);aspect-rat
 .card{border:1px solid var(--line);border-radius:3px;background:#fff;padding:8px 10px;margin-bottom:6px}
 .line{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .line>b:last-child{white-space:nowrap}
+.line>button{flex:none}
 #current .card{margin-top:12px;border-left:3px solid var(--act)}
 #current .slotcard{border:1px dashed #a9b5b6;background:none;margin-top:8px}
 #current h2{margin:0}
+#hurry .card{margin-top:12px}
+#current .card.rush,.card.rush{border-left:3px solid #c77f1a}
+.hurry{color:#8f5608}
+.level{padding:0 5px;border:1px solid var(--line);border-radius:3px;font-size:12px;color:var(--act)}
+.cheap{color:var(--good)}.dear{color:var(--bad)}
+.check{display:flex;align-items:center;gap:8px;margin:10px 0}
+.stat{padding:3px 0}
+.order b{flex:0 0 14px}
+.spark{display:block;width:54px;height:16px;margin-left:auto;fill:none;stroke:var(--act);stroke-width:1.5}
+.spark .mid{stroke:var(--line);stroke-width:1}
+#tabs button{position:relative}
+#tabs .new::after{content:'';position:absolute;top:5px;right:6px;width:8px;height:8px;border-radius:50%;background:#c77f1a}
 .bar{position:relative;height:6px;background:var(--land);margin:8px 0}
 .bar i{position:absolute;inset:0 auto 0 0;background:#9dbcc3}
 .bar i+i{background:var(--act)}
@@ -103,9 +116,9 @@ th,td{text-align:right;padding:5px 4px;border-bottom:1px solid var(--line)}
 th{font-weight:600;color:var(--soft);font-size:12px}
 th:first-child,td:first-child{text-align:left}
 td input[type=number]{width:52px;text-align:right;padding:3px 6px}
-td input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--act);vertical-align:middle}
+input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--act);vertical-align:middle}
 td small{display:block;color:var(--soft)}
-@media(pointer:coarse){button,select,input{min-height:44px}.detail button{min-height:36px}td input[type=checkbox]{width:24px;height:24px}select,input{font-size:16px}.stepper button{flex-basis:48px}.stepper output{line-height:36px}}
+@media(pointer:coarse){button,select,input{min-height:44px}.detail button{min-height:36px}input[type=checkbox]{width:24px;height:24px}select,input{font-size:16px}.stepper button{flex-basis:48px}.stepper output{line-height:36px}}
 @media(max-width:1000px){header{gap:12px}dl{gap:14px}main{grid-template-columns:minmax(0,1fr) 320px}}
 @media(max-width:760px){
   header{display:grid;grid-template-columns:1fr auto;gap:5px 12px;padding:6px 10px}

@@ -677,7 +677,7 @@
     if (!can) { crane.work = 0; return; }
     crane.work += dt / RULES.lift;
     if (crane.work < 1) return;
-    crane.work = 0;
+    crane.work = 1e-6;
     if (ship.kind === 'in') {
       ship.left--;
       crane.boxes.push({ good: ship.good, born: ship.arrival });
