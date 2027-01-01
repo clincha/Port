@@ -2,6 +2,20 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.5.2] - 2027-01-01
+
+### Changed
+
+- On tablets, Build is now a tab beside Contracts, Ships, Movers and Stock. The whole timetable fits on screen and the map is larger
+- The timetable no longer has a line of text under each berth. Tap a berth, on the map or by name on the timetable, to see what its ship is doing. "Send away now" is there too
+- The map makes room for the timetable as you add berths
+
+### Fixed
+
+- The goods row no longer hides its locks on narrow tablets
+
+Games from v0.5.1 carry on.
+
 ## [0.5.1] - 2027-01-01
 
 ### Added
