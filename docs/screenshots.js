@@ -1,4 +1,4 @@
-// Usage: node docs/screenshots.js v0.5.2 [path to chromium]. Needs playwright.
+// Usage: node docs/screenshots.js v0.5.3 [path to chromium]. Needs playwright.
 const { mkdirSync } = require('node:fs');
 const { chromium } = require('playwright');
 require('../data.js');
@@ -56,6 +56,7 @@ function busyPort() {
   const desktop = { viewport: { width: 1360, height: 860 } };
 
   const fresh = await open(desktop);
+  await fresh.click('[data-fold]');
   await shot(fresh, 'contract');
   await fresh.click('#tabs [data-tab=ships]');
   await shot(fresh, 'ordering');
