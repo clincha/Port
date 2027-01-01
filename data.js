@@ -4,42 +4,57 @@
     log: { name: 'logs', buy: 14, lead: 72, trust: 0 },
     lumber: { name: 'lumber', price: 16, trust: 0, contract: 24 },
     rice: { name: 'rice', buy: 9, lead: 96, trust: 3 },
-    fish: { name: 'fish', buy: 20, lead: 30, fresh: 40, trust: 3 },
-    sushi: { name: 'sushi', price: 28, fresh: 72, trust: 3, contract: 20 },
+    fish: { name: 'fish', buy: 20, lead: 30, fresh: 48, trust: 3 },
+    sushi: { name: 'sushi', price: 28, fresh: 96, trust: 3, contract: 20 },
+    steel: { name: 'steel', buy: 30, lead: 96, trust: 6 },
+    furniture: { name: 'furniture', price: 84, trust: 6, contract: 10 },
   };
 
   const RECIPES = {
     lumber: { in: { log: 1 }, out: { lumber: 2 }, hours: 1.2 },
     sushi: { in: { rice: 1, fish: 1 }, out: { sushi: 2 }, hours: 1 },
+    furniture: { in: { lumber: 2, steel: 1 }, out: { furniture: 1 }, hours: 2 },
   };
 
   // zone: water, quay, land, road, or crane (directly below one).
   const BUILDINGS = {
-    berth: { name: 'Berth', blurb: 'room for one ship', zone: 'water', w: 4, h: 2, cost: 1800, upkeep: 14, required: true },
-    crane: { name: 'Crane', blurb: 'loads and unloads ships', zone: 'quay', cost: 900, upkeep: 8, movers: 2, required: true },
+    berth: { name: 'Berth', blurb: 'room for one ship', zone: 'water', w: 4, h: 2, cost: 1800, upkeep: 10, required: true },
+    crane: { name: 'Crane', blurb: 'lifts boxes between ship and quay', zone: 'quay', cost: 700, upkeep: 6, slots: 3, required: true },
     yard: { name: 'Yard', blurb: 'stores 4 boxes', zone: 'land', cost: 120, upkeep: 1, slots: 4, required: true },
-    bay: { name: 'Truck bay', blurb: 'sells to the local market', zone: 'road', cost: 500, upkeep: 6, movers: 2, required: true },
-    sawmill: { name: 'Sawmill', blurb: 'logs into lumber', zone: 'land', w: 2, h: 2, cost: 800, upkeep: 12, movers: 2, recipe: 'lumber', trust: 0 },
-    kitchen: { name: 'Sushi kitchen', blurb: 'rice and fish into sushi', zone: 'land', w: 2, h: 2, cost: 1400, upkeep: 18, movers: 2, recipe: 'sushi', trust: 3 },
-    stage: { name: 'Loading block', blurb: 'holds 4 boxes for the next ship out', zone: 'crane', cost: 300, upkeep: 2, slots: 4 },
-    office: { name: 'Office', blurb: 'lets you hold one more contract', zone: 'land', cost: 700, upkeep: 10, contracts: 1, max: 3 },
-    sorter: { name: 'Sorter', blurb: 'fills loading blocks', zone: 'land', cost: 700, upkeep: 8, movers: 2 },
+    bay: { name: 'Truck bay', blurb: 'sells to the local market', zone: 'road', cost: 500, upkeep: 4, required: true },
+    sawmill: { name: 'Sawmill', blurb: 'logs into lumber', zone: 'land', w: 2, h: 2, cost: 800, upkeep: 8, recipe: 'lumber', trust: 0 },
+    kitchen: { name: 'Sushi kitchen', blurb: 'rice and fish into sushi', zone: 'land', w: 2, h: 2, cost: 1400, upkeep: 12, recipe: 'sushi', trust: 3 },
+    workshop: { name: 'Workshop', blurb: 'lumber and steel into furniture', zone: 'land', w: 2, h: 2, cost: 2200, upkeep: 16, recipe: 'furniture', trust: 6 },
+    depot: { name: 'Mover depot', blurb: 'home for 4 movers', zone: 'land', cost: 250, upkeep: 1, movers: 4, required: true },
+    stage: { name: 'Loading block', blurb: 'movers fill it before a ship comes, and the crane lifts straight from it', zone: 'crane', cost: 300, upkeep: 2, slots: 4 },
+    office: { name: 'Office', blurb: 'lets you hold one more contract', zone: 'land', cost: 700, upkeep: 6, contracts: 1, max: 3 },
   };
 
   const CUSTOMERS = {
     lumber: ['Hollis & Sons Builders', 'Northgate Joinery', 'Weir Boatyard', 'Ashdown Homes'],
     sushi: ['Harbour Grill', 'Kaito Dining', 'The Customs House Hotel', 'Night Market Co-op'],
+    furniture: ['Bramley Interiors', 'The Oak Room', 'Lindqvist Living', 'City Library Trust'],
   };
+
+  // Standing goes up by 1 for each on-time delivery. `pay` multiplies what they offer.
+  const LEVELS = [
+    { name: 'New', at: 0, pay: 1 }, { name: 'Known', at: 2, pay: 1.05 },
+    { name: 'Regular', at: 4, pay: 1.1, deals: true }, { name: 'Partner', at: 8, pay: 1.18, deals: true },
+  ];
 
   const RULES = {
     startMoney: 1700, startTrust: 0,
-    speed: 8, lift: 0.25, handle: 0.1,
+    speed: 8, lift: 0.45, handle: 0.1, bayTime: 0.25, bayQueue: 3,
+    moverCost: 300, moverUpkeep: 4, startMovers: 3,
+    swing: 0.34, calm: 0.18, trendMin: 0.7, trendMax: 1.4, history: 14,
+    firstEvent: 40, eventGap: 60, rushPremium: 3.5, rushLife: 18, bargain: 0.55,
+    dealRounds: 3, dealEvery: 120, dealBonus: 0.3, sulk: 240,
     shipFee: 90, collectFee: 60, collectLead: 24, overstay: 8, patience: 48, minShip: 4, maxShip: 60,
     rawResale: 0.5, saleDrop: 0.002, marketRecovery: 0.015,
     offers: 3, offerLife: 60, contractPremium: 1.9, latePerDay: 0.1, giveUpAfter: 120, failPenalty: 0.25, closeEnough: 0.9,
-    spareHours: 18, spareSlots: 4, sorterLookahead: 30, freeForFactories: 2,
+    spareHours: 18, spareSlots: 4, stageAhead: 30, freeForFactories: 2,
     loan: 1000, loanRepay: 1250, loanShare: 0.25, refund: 0.5, logLength: 8,
   };
 
-  root.PortData = { GOODS, RECIPES, BUILDINGS, CUSTOMERS, RULES, W: 24, H: 14, QUAY: 4, ROAD: 13 };
+  root.PortData = { GOODS, RECIPES, BUILDINGS, CUSTOMERS, LEVELS, RULES, W: 24, H: 14, QUAY: 4, ROAD: 13 };
 })(typeof window === 'undefined' ? globalThis : window);
