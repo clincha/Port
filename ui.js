@@ -13,7 +13,7 @@
     fish: '<path d="M1 6c4 1 5 3 6 4 3-4 7-5 10-4 3 1 5 3 6 6-1 3-3 5-6 6-3 1-7 0-10-4-1 1-2 3-6 4 2-4 2-8 0-12z" fill="#6f9fc4" stroke="#33587a" stroke-width="1.200"/><path d="M8 14c3 3 6 4 9 3s4-2 5-4c-5 1-9 1-14 1z" fill="#d8e6ef"/><circle cx="18" cy="10.500" r="1.400" fill="#1d3345"/>',
     sushi: '<rect x="2" y="11" width="20" height="10" rx="4" fill="#fdfdf8" stroke="#a8a795" stroke-width="1.200"/><path d="M1 12C2 6 7 4 12 4s10 2 11 8c-4 2-18 2-22 0z" fill="#ee7d52"/><path d="M6 6l2 6M11 4.500l1.500 8M16 5l1.500 7.500" stroke="#fbc8ae" stroke-width="1.500"/><path d="M9.500 4.200h5v16.800h-5z" fill="#26392f" opacity=".92"/>',
   };
-  const LOOK = { sawmill: ['#8a7a5c', '#a2906f'], kitchen: ['#8c4a43', '#a65d55'], bay: ['#8b9492'], sorter: ['#7c7490'] };
+  const LOOK = { sawmill: ['#8a7a5c', '#a2906f'], kitchen: ['#8c4a43', '#a65d55'], bay: ['#8b9492'], office: ['#7d8a75'], sorter: ['#7c7490'] };
   const TYPES = Object.keys(BUILDINGS);
 
   const cash = n => (n < 0 ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-GB');
@@ -26,8 +26,9 @@
   const icon = k => `<img class="icon" src="${svg(k)}" alt="">`;
   const some = (n, k) => `${n} ${GOODS[k].name}`;
 
-  let s, port, speed = 0, tool = null, chosen = null, hover = null, notice = null, carry = 0, last = 0, painted = 0, pressing = false, close = false, sure = { id: null, until: 0 };
+  let s, port, speed = 0, tool = null, chosen = null, hover = null, notice = null, carry = 0, last = 0, painted = 0, pressing = 0, close = false, sure = { id: null, until: 0 };
   let seen = new Map(), leaving = [];
+  let keepFor = 'log';
   let draft = { good: 'log', qty: 16, arrival: 0, berth: null, every: 0, auto: true, contract: null };
 
   const berths = () => [...P.of(port, 'berth')].sort((a, b) => a.x - b.x);
@@ -35,9 +36,10 @@
   const say = (text, bad) => { notice = { text, bad, until: performance.now() + 6000 }; };
   const save = () => { try { localStorage.setItem(SAVE, JSON.stringify(s)); } catch {} };
   const shown = new WeakMap();
-  // Skipped mid-press, or the button being pressed would be swapped out before the click lands.
+  // Skipped mid-press or with a list open, or the control in use would be swapped out.
   function put(el, html) {
-    if (pressing || shown.get(el) === html) return;
+    const open = document.activeElement?.matches('select') && el.contains(document.activeElement);
+    if (open || performance.now() < pressing || shown.get(el) === html) return;
     shown.set(el, html);
     el.innerHTML = html;
   }
@@ -75,15 +77,15 @@
 
   function hint() {
     if (notice && performance.now() < notice.until) return [notice.text, notice.bad];
+    if (tool === 'reserve') return [`Tap yards to keep them for ${keepFor ? GOODS[keepFor].name : 'anything'}.`];
     if (tool) return [`${BUILDINGS[tool].name}: ${BUILDINGS[tool].zone === 'crane' ? 'tap directly below a crane' : 'tap the map to place it'}. ${BUILDINGS[tool].movers ? 'Keep it near the yards it uses.' : ''}`];
     for (const o of port.ships) if (o.state === 'working' && s.time > o.arrival + o.slot)
       return [`The ${GOODS[o.good].name} ship at ${berthName(o.berth)} has overstayed: ${P.shipStatus(s, port, o).toLowerCase()}. It costs ${cash(RULES.overstay)} an hour.`, true];
     if (s.money < 0) return ['You are in debt. Sell stock, finish a contract, or borrow from the bank under Stock.', true];
     if (!P.factories(port).length) return ['Start by building a sawmill. It turns each box of logs into 2 of lumber.'];
     const [c] = s.contracts;
-    if (!c && !port.ships.length && !s.stats.delivered) return ['Now accept a contract. The game works out what to order and when.'];
-    if (c && !s.stats.delivered && !port.ships.length) return ['Follow the steps in your contract, starting with the cargo it needs.'];
-    if (!speed && !s.stats.delivered && port.ships.length && port.ships.every(o => o.state === 'sailing')) return ['Your ship is on its way. Press 1x to start the clock.'];
+    if (!s.stats.delivered && !speed) return ['Your first ship is 3 hours away and its lumber is ready. Press 1x to start the clock.'];
+    if (!s.stats.delivered && port.ships.length < 3) return ['While that loads, order more logs under Ships for your next jobs. They take 3 days to arrive.'];
     if (s.stats.delivered && !s.stats.sales) return ['Order more than your contracts need. Trucks sell the spare lumber in town.'];
     if (!c && !port.ships.length) return ['Nothing is on its way. Accept a contract or order cargo to sell.'];
     return [''];
@@ -93,25 +95,28 @@
 
   const step = (state, text, button = '') => `<li class="${state}"><i class="tick"></i><span>${text}</span>${button}</li>`;
 
-  function currentContract(c) {
-    const p = P.plan(s, port, c), late = s.time > c.due;
-    const loaded = p.ship ? c.qty - p.ship.left - p.ship.staged - p.ship.busy : 0;
+  function contractCard(p) {
+    const c = p.contract, late = s.time > c.due, loaded = p.ship ? c.qty - p.ship.left - p.ship.staged - p.ship.busy : 0;
     const steps = [];
-    if (!p.plants) steps.push(step('urgent', `Build a ${BUILDINGS[p.builder].name.toLowerCase()}`, `<button data-build="${p.builder}">Build</button>`));
-    if (p.yards) steps.push(step('urgent', `Add ${plural(p.yards, 'yard')}<br><span class="soft">${some(c.qty, c.good)} will not fit in what you have</span>`, '<button data-build="yard">Build</button>'));
-    for (const i of p.inputs) {
+    if (p.yards) steps.push(step(p.tight ? 'todo' : 'urgent', `Add ${plural(p.yards, 'yard')}<br><span class="soft">${p.tight ? 'This would fill almost every space' : `${some(c.qty, c.good)} will not fit as things stand`}</span>`, '<button data-build="yard">Build</button>'));
+    for (const i of p.steps) {
+      if (i.kind === 'make') {
+        if (!i.plants) steps.push(step('urgent', `Build a ${BUILDINGS[i.builder].name.toLowerCase()}`, `<button data-build="${i.builder}">Build</button>`));
+        if (i.good !== c.good) steps.push(step(i.need > 0 ? 'todo' : 'done', i.need > 0 ? `Make ${some(i.need, i.good)}<br><span class="soft">about ${span(i.hours)} of work</span>` : `${cap(GOODS[i.good].name)} in hand`));
+        continue;
+      }
       const next = port.ships.filter(o => o.kind === 'in' && o.good === i.good).sort((a, b) => a.arrival - b.arrival)[0];
       if (i.short) {
-        const tooLate = s.time > i.orderBy;
-        const price = P.orderCost(i.good, i.short);
-        steps.push(step(tooLate ? 'urgent' : 'todo', `Order ${some(i.short, i.good)}<br>${s.money < price ? `<span class="bad">Costs ${cash(price)}. Sell stock or borrow first</span>` : tooLate ? '<span class="bad">This is now too late for the deadline</span>' : `<span class="soft">by ${when(i.orderBy)}</span>`}`, `<button data-order="${i.good}" data-need="${i.short}" data-by="${i.arriveBy}">Order</button>`));
-      } else if (i.need > i.have) steps.push(step('going', `${cap(GOODS[i.good].name)} on the way<br><span class="soft">${some(next.left, i.good)}, ${next.state === 'sailing' ? 'due ' + when(next.arrival) : 'here now'}</span>`));
+        const tooLate = s.time > i.orderBy, price = P.orderCost(i.good, i.short);
+        steps.push(step(tooLate ? 'urgent' : 'todo', `Order ${some(i.short, i.good)}<br>${s.money < price ? `<span class="bad">Costs ${cash(price)}. Sell stock or borrow first</span>` : tooLate ? '<span class="bad">This is now too late for the deadline</span>' : `<span class="soft">by ${when(i.orderBy)}</span>`}`, `<button data-order="${i.good}" data-need="${i.short}" data-by="${i.arriveBy}" data-for="${c.id}">Order</button>`));
+      } else if (i.coming) steps.push(step('going', `${cap(GOODS[i.good].name)} on the way<br><span class="soft">${some(next.left, i.good)}, ${next.state === 'sailing' ? 'due ' + when(next.arrival) : 'here now'}</span>`));
       else steps.push(step('done', `${cap(GOODS[i.good].name)} in hand`));
     }
-    steps.push(step(p.finished >= c.qty ? 'done' : p.ready || P.madeBy(port, c.good) ? 'going' : 'todo', `Make ${some(c.qty, c.good)}<br><span class="soft">${p.ready} ready${p.finished < c.qty && p.plants ? `, about ${span(p.make)} of work left` : ''}</span>`));
+    const plants = p.steps.at(-1).plants;
+    steps.push(step(p.finished >= c.qty ? 'done' : p.ready || P.madeBy(port, c.good) ? 'going' : 'todo', `Make ${some(c.qty, c.good)}<br><span class="soft">${p.ready} ready${p.finished < c.qty && plants ? `, about ${span(p.make)} of work left` : ''}</span>`));
     if (!p.ship) {
       const tooLate = s.time + RULES.collectLead > p.shipBy;
-      steps.push(step(tooLate ? 'urgent' : 'todo', `Book a ship to collect it<br>${tooLate ? '<span class="bad">It will be late</span>' : `<span class="soft">to arrive by ${when(p.shipBy)}</span>`}`, '<button data-collect>Book</button>'));
+      steps.push(step(tooLate ? 'urgent' : 'todo', `Book a ship to collect it<br>${tooLate ? '<span class="bad">It will be late</span>' : `<span class="soft">to arrive by ${when(p.shipBy)}</span>`}`, `<button data-collect="${c.id}">Book</button>`));
     } else steps.push(step('going', p.ship.state === 'sailing' ? `Ship to collect it<br><span class="soft">due ${when(p.ship.arrival)}</span>` : `Loading at ${berthName(p.ship.berth)}<br><span class="soft">${loaded} of ${c.qty} on board</span>`));
     return `<div class="card"><div class="line"><h2>${icon(c.good)} ${some(c.qty, c.good)}</h2><b>${cash(c.pay)}</b></div>
       <div>${c.customer}<br><span class="${late ? 'bad' : ''}">${late ? `Late: was due ${due(c.due)}. Pays 10% less each day.` : `Due ${due(c.due)}`}</span></div>
@@ -119,11 +124,13 @@
   }
 
   function drawContracts() {
-    const [c] = s.contracts;
-    put($('current'), c ? currentContract(c) : '<p>No contract at the moment. You can take one at a time.</p>');
+    const slots = P.contractSlots(port), full = s.contracts.length >= slots, { max, cost } = BUILDINGS.office;
+    const empty = Array.from({ length: Math.max(0, slots - s.contracts.length) }, () => '<div class="card slotcard soft">Free contract slot. Pick an offer below.</div>').join('');
+    const locked = P.of(port, 'office').length < max ? `<div class="card slotcard line"><span>Want to hold ${slots + 1} contracts?<br><span class="soft">Build an office for ${cash(cost)}</span></span><button data-build="office">Build</button></div>` : '';
+    put($('current'), P.plans(s, port).map(contractCard).join('') + empty + locked);
     put($('offers'), [...s.offers].sort((a, b) => a.id - b.id).map(o => `<div class="card">
       <div class="line"><b>${icon(o.good)} ${some(o.qty, o.good)}</b><b>${cash(o.pay)}</b></div>
-      <div class="line"><span>${o.customer}<br><span class="soft">${plural(o.days, 'day')} to deliver, ${cash(o.pay / o.qty)} each<br>${Math.round(P.costToMake(o.good, o.qty) / 10) * 10 > s.money ? '<span class="bad">' : '<span>'}About ${cash(Math.round(P.costToMake(o.good, o.qty) / 10) * 10)} of cargo</span></span></span><button data-accept="${o.id}" ${c ? 'disabled' : ''}>Accept</button></div></div>`).join('') || '<p>No offers right now. More will come.</p>');
+      <div class="line"><span>${o.customer}<br><span class="soft">${plural(o.days, 'day')} to deliver, ${cash(o.pay / o.qty)} each<br>${Math.round(P.costToMake(o.good, o.qty) / 10) * 10 > s.money ? '<span class="bad">' : '<span>'}About ${cash(Math.round(P.costToMake(o.good, o.qty) / 10) * 10)} of cargo</span></span></span><button data-accept="${o.id}" ${full ? 'disabled' : ''}>${full ? 'No free slot' : 'Accept'}</button></div></div>`).join('') || '<p>No offers right now. More will come.</p>');
     put($('history'), s.history.length ? `<h2>Finished</h2><table><tbody>${s.history.map(h => `<tr><td>${h.customer}<small>${h.sent === h.qty ? '' : h.sent + ' of '}${some(h.qty, h.good)}</small></td><td class="${h.late || h.sent < h.qty ? 'bad' : ''}">${!h.sent ? 'Missed' : h.sent < h.qty ? 'Short' : h.late ? plural(Math.ceil(h.late / 24), 'day') + ' late' : 'On time'}</td><td>${h.sent ? cash(h.pay) : ''}</td></tr>`).join('')}</tbody></table>` : '');
   }
 
@@ -141,17 +148,17 @@
     Object.assign(draft, bestBerth(Math.max(from, s.time + GOODS[good].lead), draft.qty), { auto: !from });
     setTab('ships');
   }
-  function openCollection() {
-    const [c] = s.contracts, p = P.plan(s, port, c);
+  function openCollection(id) {
+    const c = s.contracts.find(o => o.id === +id), p = P.plan(s, port, c);
     const arriving = Math.max(0, ...p.inputs.flatMap(i => port.ships.filter(o => o.kind === 'in' && o.good === i.good && i.coming).map(o => o.arrival + o.slot)));
     const ready = Math.max(s.time + RULES.collectLead, arriving + 1, (arriving || s.time) + p.make);
     draft = { ...draft, contract: c.id, every: 0, auto: false, ...bestBerth(ready, c.qty) };
     setTab('ships');
   }
   // Fresh goods should turn up with the rest of the recipe, not days before it.
-  function startOrder(good, need, by) {
+  function startOrder(good, need, by, id) {
     if (!GOODS[good].fresh) return openOrder(good, need);
-    const [c] = s.contracts, others = P.plan(s, port, c).inputs.filter(i => i.good !== good && i.need > i.have);
+    const others = P.plans(s, port).find(p => p.id === id).inputs.filter(i => i.good !== good && i.need > i.have);
     const coming = others.map(i => Math.min(...port.ships.filter(o => o.kind === 'in' && o.good === i.good).map(o => o.arrival + o.slot)));
     openOrder(good, need, Math.max(s.time + GOODS[good].lead, others.length ? Math.min(...coming, by) : 0));
   }
@@ -181,18 +188,19 @@
     else if (hit) notes.push(`<span class="bad">Overlaps the ${GOODS[(hit.ship || hit.order).good].name} ship due ${when(hit.start)}. One would have to wait.</span>`);
     else notes.push(`<span class="ok">The berth is free.</span>`);
     notes.push(`It needs about ${span(slot)} at the berth.`);
-    const free = Math.max(0, P.freeSlots(port));
+    const free = Math.max(0, P.roomFor(port, draft.good));
     if (c) {
       const p = P.plan(s, port, c);
       if (draft.arrival > p.shipBy) notes.push(`<span class="bad">It would leave after the deadline, ${due(c.due)}.</span>`);
     } else {
       const made = Object.values(RECIPES).find(r => r.in[draft.good]);
-      if (qty > free) notes.push(`<span class="bad">You have ${plural(free, 'yard space')} free now.</span>`);
+      if (qty > free) notes.push(`<span class="bad">You have ${plural(free, 'yard space')} free for it now.</span>`);
       if (made && !P.factories(port, Object.keys(made.out)[0]).length) notes.push(`<span class="bad">Nothing here uses ${GOODS[draft.good].name} yet.</span>`);
     }
     put($('verdict'), notes.join(' '));
     $('submit').textContent = c ? `Book for ${cash(RULES.collectFee)}` : `Order for ${cash(P.orderCost(draft.good, qty))}${draft.every ? ' a ship' : ''}`;
     $('submit').disabled = !!err;
+    put($('recent'), c || !port.recent.length ? '' : `<h2>Order again</h2><div class="actions">${port.recent.map(o => `<button type="button" data-again="${o.good}" data-n="${o.qty}" ${s.money < P.orderCost(o.good, o.qty) ? 'disabled' : ''}>${icon(o.good)} ${o.qty}, ${cash(P.orderCost(o.good, o.qty))}</button>`).join('')}</div><p class="soft">Books the next free slot.</p>`);
     put($('standing'), port.standing.length ? `<h2>Repeat orders</h2>${port.standing.map(r => `<div class="card line"><span>${icon(r.good)} ${some(r.qty, r.good)} every ${plural(r.every / 24, 'day')}<br><span class="soft">${berthName(r.berth)}, next to order arrives ${when(r.next)}</span></span><button data-stop="${r.id}">Stop</button></div>`).join('')}` : '');
   }
 
@@ -254,7 +262,7 @@
     goods.forEach((k, i) => {
       const cells = body.children[i].children, t = P.trade(port, k), need = P.saved(s, port, k);
       const oldest = GOODS[k].fresh && Math.min(...port.buildings.flatMap(b => (b.boxes || []).filter(o => o.good === k).map(o => o.born + GOODS[k].fresh - s.time)));
-      cells[0].lastChild.textContent = [need ? `${need} for your contract` : '', Number.isFinite(oldest) ? `oldest spoils in ${span(oldest)}` : ''].filter(Boolean).join(', ');
+      cells[0].lastChild.textContent = [need ? `${need} for contracts` : '', Number.isFinite(oldest) ? `oldest spoils in ${span(oldest)}` : ''].filter(Boolean).join(', ');
       cells[1].textContent = P.stock(port, k);
       cells[2].textContent = P.onTheWay(port, k) + P.madeBy(port, k) || '';
       cells[3].textContent = '$' + P.price(port, k).toFixed(1);
@@ -266,8 +274,9 @@
   }
 
   function drawTools() {
-    put($('tools'), TYPES.map(t => `<button data-tool="${t}" title="${BUILDINGS[t].blurb}. ${cash(BUILDINGS[t].upkeep)} a day to run" ${P.unlocked(s, BUILDINGS[t]) ? '' : 'disabled'} class="${t === tool ? 'on' : ''} ${s.money < BUILDINGS[t].cost ? 'poor' : ''}">${BUILDINGS[t].name}<small>${P.unlocked(s, BUILDINGS[t]) ? cash(BUILDINGS[t].cost) : `Needs ${BUILDINGS[t].trust} trust`}</small></button>`).join(''));
+    put($('tools'), TYPES.map(t => `<button data-tool="${t}" title="${BUILDINGS[t].blurb}. ${cash(BUILDINGS[t].upkeep)} a day to run" ${P.unlocked(s, BUILDINGS[t]) ? '' : 'disabled'} class="${t === tool ? 'on' : ''} ${s.money < BUILDINGS[t].cost ? 'poor' : ''}">${BUILDINGS[t].name}<small>${P.unlocked(s, BUILDINGS[t]) ? cash(BUILDINGS[t].cost) : `Needs ${BUILDINGS[t].trust} trust`}</small></button>`).join('') + `<button data-tool="reserve" class="${tool === 'reserve' ? 'on' : ''}">Reserve yards<small>keep for one good</small></button>`);
   }
+  const choices = (chosen, id) => `<select id="${id}" aria-label="Keep for"><option value="">Anything</option>${Object.keys(GOODS).filter(k => P.unlocked(s, GOODS[k])).map(k => `<option value="${k}" ${k === chosen ? 'selected' : ''}>${cap(GOODS[k].name)}</option>`).join('')}</select>`;
 
   function contents(boxes) {
     const n = {};
@@ -275,15 +284,16 @@
     return Object.entries(n).map(([k, v]) => some(v, k)).join(', ') || 'Empty';
   }
   function drawInspector() {
+    if (tool === 'reserve') return put($('inspector'), `<span>Keep yards for</span>${choices(keepFor, 'keep-tool')}<button data-drop>Done</button>`);
     if (tool) return put($('inspector'), `<span><b>${BUILDINGS[tool].name}</b>: ${BUILDINGS[tool].blurb}. ${cash(BUILDINGS[tool].cost)} to build, ${cash(BUILDINGS[tool].upkeep)} a day.</span><button data-drop>Done</button>`);
     const b = P.byId(port, chosen);
     if (!b) return put($('inspector'), '<span class="soft">Tap a building to see what it is doing</span>');
     const spec = BUILDINGS[b.type], recipe = RECIPES[spec.recipe];
     const list = o => Object.entries(o).filter(([, n]) => n).map(([k, n]) => some(n, k)).join(', ');
     const ship = b.type === 'berth' && port.ships.find(o => o.berth === b.id && o.state === 'working');
-    const text = b.boxes ? contents(b.boxes) + (b.closing ? '. Being removed' : '') : recipe ? `${P.status(s, port, b)}. ${list(b.input) ? `Holds ${list(b.input)}. ` : ''}${list(b.output) ? `${list(b.output)} to go out. ` : ''}` : b.type === 'berth' ? (ship ? P.shipStatus(s, port, ship) : 'No ship') : P.status(s, port, b);
+    const text = b.boxes ? contents(b.boxes) + (b.closing ? '. Being removed' : '') : recipe ? `${P.status(s, port, b)}. ${list(b.input) ? `Holds ${list(b.input)}. ` : ''}${list(b.output) ? `${list(b.output)} to go out. ` : ''}` : b.type === 'berth' ? (ship ? P.shipStatus(s, port, ship) : 'No ship') : b.type === 'office' ? spec.blurb : P.status(s, port, b);
     const asking = sure.id === b.id && performance.now() < sure.until;
-    put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>: ${text}</span>${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`);
+    put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>${text ? ': ' + text : ''}</span>${b.type === 'yard' ? `<span>Keep for</span>${choices(b.only, 'keep-yard')}` : ''}${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`);
   }
 
   function drawPanels() {
@@ -380,10 +390,12 @@
       if (b.type === 'berth') { box(x + 2, y + 5, 156, 73, 2, '#426f7c'); text(`Berth ${berths().indexOf(b) + 1}`, x + 150, y + 24, '#b9d2d8', 14, 600, 'right'); }
       else if (b.boxes) {
         box(x + 1, y + 1, 38, 38, 1, b.type === 'yard' ? '#f4f2ea' : '#e6d6b2');
+        if (b.only) { g.globalAlpha *= 0.28; goods(b.only, x + 7, y + 7, 26); g.globalAlpha = b.closing ? 0.45 : 1; box(x + 1, y + 36, 38, 3, 0, '#1f5f70'); }
         b.boxes.forEach((o, i) => goods(o.good, x + 3 + (i % 2) * 18, y + 3 + Math.floor(i / 2) * 18, 16));
       } else if (RECIPES[BUILDINGS[b.type].recipe]) drawFactory(b, x, y);
       else if (b.type !== 'crane') {
         box(x + 2, y + 2, 36, 36, 2, LOOK[b.type]?.[0] || '#8b9492');
+        if (b.type === 'office') for (let i = 0; i < 9; i++) box(x + 8 + i % 3 * 9, y + 8 + Math.floor(i / 3) * 9, 6, 6, 1, '#e9e6dc');
         if (b.type === 'bay') { box(x + 4, y + 47, 22, 17, 1, '#f4f2ea'); box(x + 27, y + 49, 9, 13, 2, '#8c4a43'); }
       }
       g.globalAlpha = 1;
@@ -420,7 +432,7 @@
 
     const marked = P.byId(port, chosen);
     if (marked) { g.strokeStyle = '#22292b'; g.lineWidth = 2; g.strokeRect(marked.x * T, marked.y * T, P.width(marked.type) * T, P.height(marked.type) * T); }
-    if (hover && tool) {
+    if (hover && BUILDINGS[tool]) {
       g.globalAlpha = 0.55;
       box(hover.x * T, hover.y * T, P.width(tool) * T, P.height(tool) * T, 2, P.canPlace(s, port, tool, hover.x, hover.y) ? '#a8321f' : '#3b6e42');
       g.globalAlpha = 1;
@@ -445,6 +457,7 @@
   canvas.addEventListener('pointerleave', () => { hover = null; });
   canvas.addEventListener('click', e => {
     const p = tile(e);
+    if (tool === 'reserve') { const b = under(p); return attempt(b ? P.reserve(port, b.id, b.only === keepFor ? null : keepFor) : 'Tap a yard'); }
     if (tool) return attempt(P.build(s, port, tool, p.x, p.y));
     chosen = under(p)?.id ?? null;
   });
@@ -457,8 +470,9 @@
     drop: () => setTool(null),
     build: v => { setTab(innerWidth <= 760 ? 'build' : main.dataset.tab); if (tool !== v) setTool(v); },
     accept: v => attempt(P.acceptContract(s, port, +v)),
-    order: (v, d) => startOrder(v, +d.need, +d.by),
-    collect: openCollection,
+    order: (v, d) => startOrder(v, +d.need, +d.by, +d.for),
+    collect: v => openCollection(v),
+    again: (v, d) => { openOrder(v, +d.n); attempt(P.order(s, port, { ...draft, auto: undefined }), `${cap(some(+d.n, v))} ordered, due ${when(draft.arrival)}.`); draft.auto = true; },
     good: v => { draft.good = v; draft.auto = true; },
     qty: v => { draft.qty = Math.min(RULES.maxShip, Math.max(RULES.minShip, draft.qty + +v)); },
     hours: v => { draft.auto = false; draft.arrival = Math.max(Math.ceil(soonest()), Math.round(draft.arrival / 6) * 6 + +v); },
@@ -481,14 +495,21 @@
       draft.arrival = Math.max(Math.ceil(soonest()), Math.round(s.time - BACK + (e.clientX - r.left) / r.width * VIEW));
     }
   });
-  addEventListener('pointerdown', () => { pressing = true; });
-  for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => setTimeout(() => { pressing = false; }));
+  addEventListener('pointerdown', () => { pressing = performance.now() + 1000; });
+  for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => setTimeout(() => { pressing = 0; }));
   $('next-free').addEventListener('click', () => { draft.auto = true; });
   $('cancel-book').addEventListener('click', () => { draft.contract = null; draft.auto = true; setTab('contracts'); });
   $('qty').addEventListener('input', () => { const n = Math.round(+$('qty').value); if (n) draft.qty = n; painted = 0; });
   $('qty').addEventListener('change', () => { draft.qty = Math.min(RULES.maxShip, Math.max(RULES.minShip, draft.qty)); $('qty').value = draft.qty; });
-  $('berth').addEventListener('change', () => { draft.berth = +$('berth').value; painted = 0; });
-  $('repeat').innerHTML = [0, 1, 2, 3, 4, 5, 7, 10].map(d => `<option value="${d * 24}">${d ? `Every ${d === 1 ? 'day' : d + ' days'}` : 'Just once'}</option>`).join('');
+  $('berth').addEventListener('change', () => { $('berth').blur(); draft.berth = +$('berth').value; painted = 0; });
+  $('inspector').addEventListener('change', e => {
+    pressing = 0;
+    e.target.blur();
+    if (e.target.id === 'keep-tool') keepFor = e.target.value || null;
+    if (e.target.id === 'keep-yard') attempt(P.reserve(port, chosen, e.target.value));
+    painted = 0;
+  });
+  $('repeat').innerHTML = [0, 1, 2, 3, 4, 5, 7, 10].map(d => `<option value="${d * 24}">${d ? `Every ${d === 1 ? 'day' : d + ' days'}` : 'No, just once'}</option>`).join('');
   $('repeat').addEventListener('change', () => { draft.every = +$('repeat').value; painted = 0; });
   $('form').addEventListener('submit', e => {
     e.preventDefault();

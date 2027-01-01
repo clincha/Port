@@ -39,13 +39,13 @@ aside{grid-area:side;margin-top:38px;padding:0 16px 20px;background:var(--paper)
 aside>section{display:none}
 main[data-tab=contracts] #contracts,main[data-tab=ships] #ships,main[data-tab=stock] #stock{display:block}
 #hint{margin:0;height:32px;line-height:32px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-canvas{display:block;width:100%;max-width:calc((100vh - 300px)*24/14);aspect-ratio:24/14;touch-action:manipulation;cursor:pointer}
+canvas{display:block;width:100%;max-width:calc((100vh - 350px)*24/14);aspect-ratio:24/14;touch-action:manipulation;cursor:pointer}
 #zoom{display:none}
 #inspector{display:flex;align-items:center;gap:10px;height:40px;overflow:hidden}
 #inspector span{flex:0 1 auto;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}
-#inspector button{flex:none}
+#inspector :is(button,select){flex:none}
 #tools{display:flex;gap:4px;flex-wrap:wrap}
-#tools button{flex:1 1 88px;max-width:150px;text-align:left;line-height:1.2;padding:4px 8px}
+#tools button{flex:1 1 104px;max-width:150px;text-align:left;line-height:1.2;padding:4px 8px}
 #tools small{display:block;font-weight:400;color:var(--soft)}
 #tools .on{background:var(--act);color:#fff;border-color:var(--act)}
 #tools .on small{color:#dbe7ea}
@@ -71,6 +71,7 @@ canvas{display:block;width:100%;max-width:calc((100vh - 300px)*24/14);aspect-rat
 .line{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .line>b:last-child{white-space:nowrap}
 #current .card{margin-top:12px;border-left:3px solid var(--act)}
+#current .slotcard{border:1px dashed #a9b5b6;background:none;margin-top:8px}
 #current h2{margin:0}
 .bar{position:relative;height:6px;background:var(--land);margin:8px 0}
 .bar i{position:absolute;inset:0 auto 0 0;background:#9dbcc3}

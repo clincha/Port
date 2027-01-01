@@ -2,6 +2,22 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.4.1] - 2027-01-01
+
+### Added
+
+- Offices, $700 each and up to 3. Each one lets you hold another contract. Free and locked contract slots now show under Contracts
+- Yards can be reserved for one kind of goods, either one at a time or with "Reserve yards" under Build
+- "Order again" repeats a recent order in one tap, at the next free slot
+
+### Changed
+
+- A new game starts with a sawmill, 30 lumber, 8 logs, a first contract whose ship is 3 hours away, and more logs at sea
+- Contract steps share out your stock when you hold several, with the earliest deadline first
+- The advice to add yards now says whether the goods won't fit, or would only just fit
+
+Games from v0.4.0 carry on.
+
 ## [0.4.0] - 2027-01-01
 
 A rework of what the game is about. You now order cargo, process it and sell the result, instead of being paid to handle other people's boxes.

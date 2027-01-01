@@ -22,6 +22,7 @@
     sawmill: { name: 'Sawmill', blurb: 'logs into lumber', zone: 'land', w: 2, h: 2, cost: 800, upkeep: 12, movers: 2, recipe: 'lumber', trust: 0 },
     kitchen: { name: 'Sushi kitchen', blurb: 'rice and fish into sushi', zone: 'land', w: 2, h: 2, cost: 1400, upkeep: 18, movers: 2, recipe: 'sushi', trust: 3 },
     stage: { name: 'Loading block', blurb: 'holds 4 boxes for the next ship out', zone: 'crane', cost: 300, upkeep: 2, slots: 4 },
+    office: { name: 'Office', blurb: 'lets you hold one more contract', zone: 'land', cost: 700, upkeep: 10, contracts: 1, max: 3 },
     sorter: { name: 'Sorter', blurb: 'fills loading blocks', zone: 'land', cost: 700, upkeep: 8, movers: 2 },
   };
 
@@ -31,7 +32,7 @@
   };
 
   const RULES = {
-    startMoney: 2500, startTrust: 0,
+    startMoney: 1700, startTrust: 0,
     speed: 8, lift: 0.25, handle: 0.1,
     shipFee: 90, collectFee: 60, collectLead: 24, overstay: 8, patience: 48, minShip: 4, maxShip: 60,
     rawResale: 0.5, saleDrop: 0.002, marketRecovery: 0.015,
