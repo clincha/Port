@@ -4,51 +4,67 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Port</title>
-<meta name="claude:search" content="A top-down 2D container port tycoon game. The player books ships onto a berth timeline, builds and upgrades berths, cranes, yards, truck bays, loading blocks and sorters on a grid, can switch on an auto-booker, and earns money by turning ships around before late fees start. Minimal flat look with a blue sea, pale land and coloured boxes. A management or logistics sim in the spirit of Mini Metro and Transport Tycoon.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<meta name="claude:search" content="A top-down 2D port trading and processing game. The player orders cargo ships days ahead, turns logs into lumber and rice and fish into sushi in factories placed on a grid, sells to a local market by truck and ships contracts out by sea, planning it all on a berth timetable. Calm, dense management sim look with a muted harbour map and small goods icons. In the spirit of Anno and Transport Tycoon.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>Port <small>v0.3.1</small></h1>
-  <div class="stat"><b id="money"></b><span id="upkeep"></span></div>
-  <div class="stat"><b id="clock"></b><span id="served"></span></div>
-  <div class="stat"><b id="space"></b><span>yard spaces free</span></div>
+  <h1>Port <small>v0.4.0</small></h1>
+  <dl>
+    <div><dt>Money</dt><dd id="money"></dd></div>
+    <div><dt>Running cost</dt><dd id="upkeep"></dd></div>
+    <div><dt>Trust</dt><dd id="trust"></dd></div>
+    <div><dt>Yard space</dt><dd id="space"></dd></div>
+  </dl>
+  <b id="clock"></b>
   <div class="speeds" id="speeds" role="group" aria-label="Game speed">
-    <button data-speed="0">Pause</button><button data-speed="1">1x</button><button data-speed="2">2x</button><button data-speed="5">5x</button>
+    <button data-speed="0">Pause</button><button data-speed="1">1x</button><button data-speed="3">3x</button><button data-speed="8">8x</button>
   </div>
   <button id="restart">New game</button>
 </header>
-<main>
+<main data-tab="contracts">
   <section id="port">
     <p id="hint" role="status"></p>
     <div class="scroll"><canvas id="map" aria-label="Port map"></canvas></div>
-    <div id="tools" role="group" aria-label="Build"></div>
-    <div id="timeline"><div id="ticks"></div><div id="rows"></div></div>
-    <div id="log" hidden>
-      <h2>Recently left</h2>
-      <table><thead><tr><th>Ship</th><th>Booked</th><th>Estimate</th><th>Took</th><th>Earned</th></tr></thead><tbody id="left"></tbody></table>
-    </div>
+    <button id="zoom" data-zoom>Zoom in</button>
+    <div id="inspector"></div>
   </section>
+  <nav id="tabs">
+    <button data-tab="contracts">Contracts</button><button data-tab="ships">Ships</button><button data-tab="stock">Stock</button><button data-tab="build">Build</button>
+  </nav>
+  <section id="build"><div id="tools" role="group" aria-label="Build"></div></section>
+  <section id="berths" aria-label="Berth timetable"><div id="ticks"></div><div id="rows"></div></section>
   <aside>
-    <section id="auto">
-      <label class="big"><input type="checkbox" id="auto-on"> Auto-book ships</label>
-      <div id="auto-settings" hidden>
-        <fieldset>
-          <legend>Reserve berth time by</legend>
-          <label><input type="radio" name="auto-mode" id="auto-estimated"> Estimated</label>
-          <label><input type="radio" name="auto-mode" id="auto-actual"> Actual</label>
-          <label><input type="radio" name="auto-mode" id="auto-fixed"> Fixed</label>
-        </fieldset>
-        <label class="row" id="auto-hours-row">Slot length, hours <input type="number" id="auto-hours" min="4" max="168"></label>
-        <label class="row">Gap between ships, hours <input type="number" id="auto-gap" min="0" max="48"></label>
-      </div>
-      <p id="auto-note"></p>
+    <section id="contracts">
+      <div id="current"></div>
+      <h2>Offers</h2>
+      <div id="offers"></div>
+      <div id="history"></div>
     </section>
-    <h2>Offers</h2>
-    <div id="offers"></div>
+    <section id="ships">
+      <h2 id="form-title">Order cargo</h2>
+      <form id="form">
+        <div id="goods" role="group" aria-label="Cargo"></div>
+        <div class="field" id="qty-row"><label for="qty">Boxes</label><span class="stepper"><button type="button" data-qty="-4" aria-label="4 fewer">&minus;</button><input id="qty" type="number" inputmode="numeric"><button type="button" data-qty="4" aria-label="4 more">+</button></span></div>
+        <div class="field"><span>Arrives</span><span class="stepper"><button type="button" data-hours="-6" aria-label="6 hours earlier">&minus;</button><output id="arrival"></output><button type="button" data-hours="6" aria-label="6 hours later">+</button></span></div>
+        <div class="field"><span></span><button type="button" id="next-free">Next free slot</button></div>
+        <div class="field" id="berth-row"><label for="berth">Berth</label><select id="berth"></select></div>
+        <div class="field" id="repeat-row"><label for="repeat">Repeat</label><select id="repeat"></select></div>
+        <p id="verdict"></p>
+        <div class="actions"><button type="submit" id="submit" class="primary"></button><button type="button" id="cancel-book" hidden>Back</button></div>
+      </form>
+      <div id="standing"></div>
+    </section>
+    <section id="stock">
+      <h2>Stock and local market</h2>
+      <table><thead><tr><th>Goods</th><th>In yard</th><th>Coming</th><th>Price</th><th>Sell</th><th>Keep</th></tr></thead><tbody id="stock-rows"></tbody></table>
+      <p>Trucks sell ticked goods, apart from what your contract needs and the number you keep. Selling a lot at once lowers the price. It recovers over a few days.</p>
+      <div id="bank"></div>
+    </section>
   </aside>
 </main>
+<script src="data.js"></script>
 <script src="sim.js"></script>
 <script src="ui.js"></script>
 </body>
