@@ -392,3 +392,18 @@ test('the tally counts every box once and never reserves more than there is', ()
     }
   });
 });
+
+test('the workshop gets the lumber its contract was given, ahead of less urgent lumber contracts', () => {
+  const g = bare(26), port = g.ports[0];
+  Object.assign(g, { money: 1e5, bestTrust: 9, nextEvent: Infinity });
+  for (const x of [2, 3, 4, 5, 6, 7, 8, 9, 16, 17, 18, 19, 20, 21]) assert.equal(P.build(g, port, 'yard', x, 7), null);
+  assert.equal(P.build(g, port, 'workshop', 14, 9), null);
+  const boxes = [...Array(67).fill('lumber'), ...Array(10).fill('steel')];
+  for (const y of P.of(port, 'yard')) while (y.boxes.length < 4 && boxes.length) y.boxes.push({ good: boxes.pop(), born: 0 });
+  assert.equal(boxes.length, 0);
+  const contract = (id, good, qty, due) => ({ id, good, qty, pay: 2000, customer: 'x', port: port.id, due });
+  g.contracts = [contract(901, 'lumber', 60, 336), contract(902, 'lumber', 44, 72), contract(903, 'furniture', 16, 192)];
+  run(g, 48);
+  assert.ok(P.stock(port, 'furniture') >= 8, `made ${P.stock(port, 'furniture')}`);
+  assert.ok(P.stock(port, 'lumber') >= 44, 'the most urgent lumber contract keeps its lumber');
+});

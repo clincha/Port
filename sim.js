@@ -536,7 +536,7 @@
     const needed = steps.map(s => s.good), other = open.reduce((n, y) => n + y.boxes.filter(o => o.good !== c.good && !needed.includes(o.good)).length, 0);
     const ready = c.qty - toFind + have;
     const result = {
-      id: c.id, contract: c, toFind, ship, load, shipBy, steps, claims, ready, finished: ready + making,
+      id: c.id, contract: c, toFind, ship, load, shipBy, steps, claims, held: have, ready, finished: ready + making,
       make: steps.reduce((n, s) => n + (s.hours || 0), 0),
       inputs: steps.filter(s => s.kind === 'buy'),
       yards: ship?.state === 'working' ? 0 : Math.max(0, Math.ceil((c.qty + RULES.spareSlots + other + spare.promised - room) / BUILDINGS.yard.slots)),
@@ -623,7 +623,7 @@
         return { from: end(b), to: end(yard), good: out, born: g.time };
       }
       if (b.paused || b.closing) continue;
-      const promised = k => GOODS[k].contract ? plans(g, port).reduce((n, p) => n + (p.contract.good === k ? p.toFind : 0), 0) : 0;
+      const promised = k => GOODS[k].contract ? plans(g, port).reduce((n, p) => n + (p.contract.good === k ? p.held : 0), 0) : 0;
       const wanted = Object.entries(recipe.in).map(([k, per]) => [k, ((b.input[k] || 0) + (b.coming[k] || 0)) / per])
         .filter(([k, sets]) => sets < 3 && stock(port, k) > promised(k)).sort((p, q) => p[1] - q[1])[0];
       if (!wanted) continue;

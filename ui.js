@@ -117,6 +117,8 @@
     const comes = `ship due ${when(ship.arrival)}`;
     if (!late && ship.arrival > p.shipBy) return `<span class="bad">May be late: ${comes}</span>`;
     if (p.ready >= c.qty) return `Ready, ${comes}`;
+    const inputs = p.inputs.filter(i => i.coming).map(i => Math.min(...port.ships.filter(o => o.kind === 'in' && o.good === i.good).map(o => o.arrival + o.slot)));
+    if (Math.max(s.time, ...inputs) + p.make > ship.arrival + ship.slot) return `<span class="bad">Goods may not be ready: ${comes}</span>`;
     const coming = p.inputs.filter(i => i.coming).map(i => GOODS[i.good].name);
     return `${coming.length ? `${cap(coming.join(' and '))} on the way` : `${p.ready} of ${c.qty} made`}, ${comes}`;
   }

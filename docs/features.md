@@ -1,6 +1,6 @@
 # Features
 
-What the game does as of v0.5.3. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
+What the game does as of v0.5.4. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
 
 ![A busy port](images/v0.5.3/busy-port.png)
 

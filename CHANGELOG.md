@@ -2,6 +2,18 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.5.4] - 2027-01-02
+
+### Fixed
+
+- The workshop could stand idle when lumber contracts had reserved all the lumber, even if a furniture contract was due sooner. Lumber now goes to whichever contract is due first
+
+### Added
+
+- A contract card warns you when its ship is booked to come before the goods are likely to be ready
+
+Games from v0.5.3 carry on.
+
 ## [0.5.3] - 2027-01-01
 
 ### Changed
