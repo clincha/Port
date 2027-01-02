@@ -1,4 +1,4 @@
-// Usage: node docs/screenshots.js v0.7.0 [path to chromium]. Needs playwright.
+// Usage: node docs/screenshots.js v0.9.0 [path to chromium]. Needs playwright.
 const { mkdirSync } = require('node:fs');
 const { chromium } = require('playwright');
 require('../data.js');
@@ -55,7 +55,7 @@ function busyPort() {
   const browser = await chromium.launch({ executablePath });
   const open = async (options, save) => {
     const context = await browser.newContext({ deviceScaleFactor: 2, ...options });
-    if (save) await context.addInitScript(s => localStorage.setItem('port-7', s), JSON.stringify(save));
+    if (save) await context.addInitScript(s => localStorage.setItem('port-8', s), JSON.stringify(save));
     const tab = await context.newPage();
     tab.on('pageerror', e => { throw e; });
     await tab.goto(page);
@@ -111,6 +111,21 @@ function busyPort() {
   const booked = await open(desktop, late), plot = await booked.locator('#map').boundingBox();
   await booked.mouse.click(plot.x + plot.width * 4.5 / 24, plot.y + plot.height * 9.5 / 14);
   await shot(booked, 'booker');
+
+  const trader = busyPort();
+  Object.assign(trader, { money: 40000, trust: 70, bestTrust: 70 });
+  const ok = err => { if (err) throw Error(err); };
+  ok(P.openPort(trader, 'coldbay'));
+  for (const type of ['freighter', 'coaster', 'coaster']) ok(P.buyVessel(trader, type, 'harwick'));
+  const routes = [[{ at: 'pinewood' }, { at: 'harwick' }], [{ at: 'gullrock', part: 0.5 }, { at: 'meadows', part: 0.5 }, { at: 'harwick' }], [{ at: 'harwick', good: 'lumber' }, { at: 'coldbay' }]];
+  routes.forEach((route, i) => ok(P.setRoute(trader, trader.fleet[i].id, route, true)));
+  for (let i = 0; i < 24 / 0.05; i++) P.step(trader, 0.05);
+  trader.events = [];
+  const sea = await open(desktop, trader);
+  await sea.click('#ports [data-tab=region]');
+  await shot(sea, 'region');
+  await sea.locator('[data-route]').nth(1).click();
+  await shot(sea, 'route');
 
   const phone = await open({ viewport: { width: 412, height: 785 }, isMobile: true, hasTouch: true }, busyPort());
   await phone.click('[data-speed="1"]');

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 require('./data.js');
-const { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, RULES, QUAY } = globalThis.PortData;
+const { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, RULES, QUAY, OUTPOSTS, TOWNS, VESSELS } = globalThis.PortData;
 // A chain that only exists here, to prove new ones need data and no code.
 GOODS.cloth = { name: 'cloth', buy: 30, lead: 96, trust: 0 };
 GOODS.sail = { name: 'sails', price: 100, trust: 99, contract: 10 };
@@ -22,7 +22,11 @@ function bare(seed) {
 }
 
 function check(g) {
-  const port = g.ports[0];
+  for (const port of g.ports) checkPort(port);
+  for (const v of g.fleet) assert.ok(Object.values(v.hold).every(n => n >= 0) && Object.values(v.hold).reduce((a, b) => a + b, 0) <= VESSELS[v.type].holds, 'own ship overfilled');
+  for (const k in OUTPOSTS) assert.ok(g.outposts[k] >= 0 && g.outposts[k] <= OUTPOSTS[k].holds);
+}
+function checkPort(port) {
   for (const b of port.buildings) {
     if (b.boxes) assert.ok(b.reservedIn >= 0 && b.boxes.length + b.reservedIn <= P.slotsOf(b) * (b.type === 'crane' ? 2 : 1), `${b.type} overfilled`);
     for (const o of [b.input, b.output, b.coming]) if (o) assert.ok(Object.values(o).every(n => n >= 0));
@@ -575,7 +579,7 @@ test('a v0.5 game carries on', () => {
   const old = JSON.parse(JSON.stringify(g));
   old.v = 5;
   const now = P.load(old);
-  assert.equal(now.v, 7);
+  assert.equal(now.v, 8);
   run(now, 24 * 10, planner);
 });
 
@@ -586,4 +590,128 @@ test('busyness is kept for each of the last 120 hours', () => {
   run(g, 24 * 7, planner);
   assert.equal(port.used.length, 120);
   assert.ok(port.used.every(n => n >= 0 && n <= 100) && port.used.some(n => n > 0));
+});
+
+// A quiet port with yards, movers and some trust, and a ship of its own.
+function owner(seed, trust = 30) {
+  const g = bare(seed), [port] = g.ports;
+  Object.assign(g, { money: 60000, trust, bestTrust: trust, offers: [] });
+  for (let i = 0; i < 12; i++) tryBuild(g, 'yard', [12, 7]);
+  assert.equal(P.buyVessel(g, 'freighter', 'harwick'), null);
+  return [g, port, g.fleet[0]];
+}
+
+test('an own ship fetches from an outpost, and every box is paid for and delivered', () => {
+  const [g, port, ship] = owner(41);
+  P.trade(port, 'log').sell = false;
+  assert.equal(P.setRoute(g, ship.id, [{ at: 'pinewood' }, { at: 'harwick' }], false), null);
+  const goods = g.stats.goods, whole = P.outpostCost('pinewood', g.outposts.pinewood, 36);
+  let most = 0;
+  run(g, 120, () => { most = Math.max(most, ship.hold.log || 0); });
+  assert.equal(most, 36);
+  assert.equal(g.stats.goods - goods, whole);
+  assert.ok(whole < 36 * GOODS.log.buy * RULES.markup, 'cheaper than ordering');
+  assert.equal(P.stock(port, 'log'), 36);
+  assert.equal(ship.state, 'idle');
+  assert.equal(g.stats.penalties, 0);
+});
+
+test('a ship says why it bought less than asked', () => {
+  const [g, , ship] = owner(42);
+  g.outposts.pinewood = 5;
+  P.setRoute(g, ship.id, [{ at: 'pinewood' }, { at: 'harwick' }], true);
+  run(g, 30);
+  assert.equal(ship.short?.why, 'stock');
+  assert.equal(ship.short.at, 'pinewood');
+});
+
+test('routes that cannot work are refused', () => {
+  const [g, , ship] = owner(43);
+  for (const route of [[{ at: 'harwick' }], [{ at: 'harwick' }, { at: 'harwick' }], [{ at: 'harwick', good: 'sushi' }, { at: 'coldbay' }], [{ at: 'pinewood' }, { at: 'gullrock' }]])
+    assert.ok(P.setRoute(g, ship.id, route, true), JSON.stringify(route));
+});
+
+test('opening a port spends trust and keeps what it unlocked', () => {
+  const [g] = owner(44, 39);
+  assert.ok(P.openPort(g, 'coldbay'));
+  g.trust = g.bestTrust = 45;
+  assert.equal(P.openPort(g, 'coldbay'), null);
+  assert.equal(g.trust, 5);
+  assert.ok(P.unlocked(g, VESSELS.carrier));
+  assert.ok(P.openPort(g, 'coldbay'), 'only once');
+  assert.equal(g.ports.length, 2);
+  run(g, 48);
+});
+
+test('goods go from one port to another, leaving what Keep holds back', () => {
+  const [g, port, ship] = owner(45, 60);
+  P.openPort(g, 'coldbay');
+  const far = g.ports[1], yards = P.of(port, 'yard');
+  for (const y of yards) y.boxes = [];
+  for (let i = 0; i < 24; i++) yards[i >> 2].boxes.push({ good: 'lumber', at: g.time });
+  P.trade(port, 'lumber').keep = 10;
+  for (const p of g.ports) P.trade(p, 'lumber').sell = false;
+  assert.equal(P.setRoute(g, ship.id, [{ at: 'harwick', good: 'lumber' }, { at: 'coldbay' }], false), null);
+  run(g, 120);
+  assert.equal(P.stock(port, 'lumber'), 10);
+  assert.equal(P.stock(far, 'lumber'), 14);
+});
+
+test('a town pays more for what it wants, half for what it does not, and grows', () => {
+  const [g] = owner(46, 90);
+  P.openPort(g, 'coldbay');
+  const [home, cold] = g.ports;
+  assert.ok(P.want(cold, 'lumber') > P.want(home, 'lumber'));
+  assert.equal(P.want(cold, 'sushi'), RULES.unwanted);
+  assert.ok(!P.unlocked(g, BUILDINGS.cannery));
+  cold.growth = TOWNS[1].at;
+  assert.equal(P.townLevel(cold), 2);
+  assert.ok(P.unlocked(g, BUILDINGS.cannery));
+  assert.ok(!P.unlocked(g, BUILDINGS.joiner));
+});
+
+test('a v0.7 game carries on', () => {
+  const g = P.newGame(47);
+  run(g, 24 * 12, planner);
+  const old = JSON.parse(JSON.stringify(g));
+  old.v = 7;
+  for (const k of ['fleet', 'outposts']) delete old[k];
+  for (const k of ['site', 'name', 'growth']) delete old.ports[0][k];
+  for (const o of [...old.offers, ...old.contracts]) delete o.port;
+  const now = P.load(old);
+  assert.equal(now.v, 8);
+  assert.equal(now.money, g.money);
+  assert.deepEqual(now.fleet, []);
+  assert.equal(now.ports[0].site, 'harwick');
+  run(now, 240, planner);
+  assert.ok(now.stats.contracts >= g.stats.contracts);
+});
+
+test('three ports and a fleet survive random play, and a saved game plays on the same', () => {
+  let n = 7;
+  const r = k => (n = n * 16807 % 2147483647) % k, pick = a => a[r(a.length)];
+  for (const seed of [51, 52, 53]) {
+    const g = P.newGame(seed);
+    Object.assign(g, { money: 150000, trust: 140, bestTrust: 140 });
+    P.openPort(g, 'coldbay'); P.openPort(g, 'sunmere');
+    for (const p of g.ports) p.growth = 70000;
+    const start = g.money - balance(g, 0), places = ['harwick', 'coldbay', 'sunmere', ...Object.keys(OUTPOSTS)];
+    const mess = () => {
+      const port = pick(g.ports), v = pick(g.fleet);
+      const act = r(12);
+      if (act < 4) P.build(g, port, pick(Object.keys(BUILDINGS)), r(24), r(14));
+      else if (act === 4 && g.fleet.length < 8) P.buyVessel(g, pick(Object.keys(VESSELS)), pick(['harwick', 'coldbay', 'sunmere']));
+      else if (act < 7 && v) P.setRoute(g, v.id, Array.from({ length: 2 + r(4) }, () => ({ at: pick(places), good: pick([null, 'lumber', 'sushi', 'furniture', 'tins', 'log']), part: pick([1, 0.5, 0.25]) })), r(4) > 0);
+      else if (act === 7 && v) r(3) ? P.stopVessel(g, v.id) : P.sellVessel(g, v.id);
+      else if (act === 8 && g.offers.length) { const o = pick(g.offers); P.acceptContract(g, g.ports.find(p => p.id === o.port), o.id); }
+      else if (act === 9) P.trade(port, pick(Object.keys(GOODS))).keep = r(30);
+      else if (act === 10) P.buyMover(g, port);
+      else if (port.buildings.length > 20) P.demolish(g, port, pick(port.buildings).id);
+    };
+    run(g, 24 * 25, mess);
+    assert.ok(Math.abs(balance(g, 0) + start - g.money) < 1, 'money does not add up');
+    const back = P.load(JSON.parse(JSON.stringify(g)));
+    run(g, 72); run(back, 72);
+    assert.equal(JSON.stringify(back), JSON.stringify(g));
+  }
 });
