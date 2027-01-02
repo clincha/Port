@@ -1,7 +1,7 @@
 (function (root) {
   const { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, LEVELS, RULES, START, W, H, QUAY, TOWN } = root.PortData, R = root.PortRoads;
 
-  const VERSION = 'roads-2';
+  const VERSION = 'roads-3';
   const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
   const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
   const width = type => BUILDINGS[type].w || 1;
@@ -28,7 +28,7 @@
       stats: { sales: 0, contracts: 0, goods: 0, shipping: 0, upkeep: 0, built: 0, penalties: 0, refunds: 0, loans: 0, repaid: 0, delivered: 0, onTime: 0, spoiled: 0 },
     };
     const port = { id: g.nextId++, name: 'Home port', buildings: [], ships: [], standing: [], recent: [], market: {}, movers: [], order: ['ships', 'factories', 'trucks'], passing: null, use: 0, used: [], hour: [0, 0],
-      roads: {}, stations: [], rev: 0, nextOff: 1, tick: 0, jam: {} };
+      roads: {}, stations: [], rev: 0, nextOff: 1, tick: 0, jam: {}, flow: {}, counting: {}, locked: false };
     g.ports.push(port);
     for (const [type, x, y] of START.buildings) place(g, port, type, x, y);
     layOut(g, port, START);
@@ -177,7 +177,7 @@
   const moverRoom = port => of(port, 'depot').reduce((n, b) => n + (b.closing ? 0 : moversIn(b)), 0);
   function addMover(g, port) {
     const depots = of(port, 'depot'), home = depots.reduce((a, b) => port.movers.filter(m => m.home === b.id).length < port.movers.filter(m => m.home === a.id).length ? b : a);
-    port.movers.push({ id: g.nextId++, type: 'mover', home: home.id, box: null, task: null, wait: 0, target: null, parked: home.id, held: [], p: 0, off: null, stuck: 0, why: null, by: null, rev: port.rev });
+    port.movers.push({ id: g.nextId++, type: 'mover', home: home.id, box: null, task: null, wait: 0, target: null, parked: home.id, held: [], p: 0, off: null, stuck: 0, why: null, by: [], thought: -1, rev: port.rev });
   }
   function buyMover(g, port) {
     if (port.movers.length >= moverRoom(port)) return 'Build another depot to house more movers';
@@ -192,6 +192,7 @@
     const spare = port.movers.filter(o => !o.task && !o.box), m = spare.find(o => o.parked) || spare[0];
     if (!m) return 'Every mover is busy. Try again in a moment';
     port.movers = port.movers.filter(o => o !== m);
+    R.forget(port);
     g.money += RULES.moverCost * RULES.refund;
     g.stats.refunds += RULES.moverCost * RULES.refund;
     return null;
@@ -918,6 +919,8 @@
     if (!m.task) findWork(g, port, m, idle);
     if (!m.task && m.parked === m.home) return void (m.target = null);
     const place = byId(port, m.task ? (m.box ? m.task.to : m.task.from).id : m.home);
+    if (m.target && m.stuck > RULES.rethink && m.picked !== port.tick && m.held.at(-1)?.gate !== m.target) m.target = null;
+    if (!m.target) m.picked = port.tick;
     m.target ??= R.pick(port, m, place, m.box ? 'unload' : 'load');
     if (!m.task || !R.docked(m)) return;
     m.wait += dt;
@@ -1061,6 +1064,10 @@
       const [total, steps] = port.hour || [0, 0];
       port.hour = [total + working, steps + 1];
       if (Math.floor(g.time) > hour) {
+        R.gather(port);
+        const locked = R.gridlock(port).length > 0;
+        if (locked && !port.locked) g.events.push({ type: 'gridlock' });
+        port.locked = locked;
         port.used = [...port.used || [], Math.round(port.hour[0] / port.hour[1] * 100)].slice(-RULES.useHours);
         port.hour = [0, 0];
       }

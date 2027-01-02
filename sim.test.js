@@ -36,11 +36,13 @@ function check(g) {
     heading[m.task.to.id] = (heading[m.task.to.id] || 0) + 1;
   }
   for (const b of port.buildings) if (b.boxes) assert.equal(b.reservedIn, heading[b.id] || 0, 'reserved space does not match movers');
+  const places = new Map();
   for (const m of port.movers) {
     assert.ok(m.held.length || m.parked || m.off, 'a mover is nowhere');
     for (const [i, seg] of m.held.entries()) {
       assert.ok(seg.gate ? R.net(port).gates.get(seg.gate)?.sq === seg.sq : R.isRoad(port, seg.sq), 'a mover has left the road');
       if (i) assert.equal(R.beside(m.held[i - 1].sq, m.held[i - 1].out), seg.sq, 'a mover jumped');
+      for (const q of R.quarters(seg)) { assert.ok(!places.has(seg.sq * 4 + q), 'two movers in one place'); places.set(seg.sq * 4 + q, m.id); }
     }
   }
   for (const ship of port.ships) {
@@ -693,4 +695,77 @@ test('changing roads and stations in use loses nothing, and everything carries o
     assert.equal(port.ships.length, 0);
     assert.ok(port.movers.every(m => m.parked && !m.box), 'movers are stuck');
   }
+});
+
+// A careless grid of two-way roads, with a station above and below every building.
+function crowd(seed, movers, cols = 2, rows = 2) {
+  const g = P.newGame(seed), port = g.ports[0], right = 11 * cols + 5, low = 5 * rows + 5, stations = [];
+  Object.assign(g, { money: 1e7, bestTrust: 30, trust: 30, nextEvent: 1e9 });
+  const roads = [...Array.from({ length: rows + 1 }, (_, j) => [5, 5 + 5 * j, right, 5 + 5 * j]), ...Array.from({ length: cols + 1 }, (_, i) => [5 + 11 * i, 5, 5 + 11 * i, low])];
+  P.layOut(g, port, { roads });
+  const build = (type, x, y) => !P.build(g, port, type, x, y);
+  for (let i = 0; i < cols * 2; i++) { build('berth', 9 + 5 * i, 2); for (const k of [1, 3]) build('crane', 9 + 5 * i + k, 4); }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) for (let c = 0; c < 5; c++) {
+    const type = j ? ['sawmill', 'yard', 'yard', 'kitchen', 'workshop', 'shed', 'yard'][(i * 5 + c + j) % 7] : 'yard', x = 6 + 11 * i + 2 * c, y = 7 + 5 * j;
+    if (type === 'yard') for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) build('yard', x + a, y + b);
+    if (type === 'yard' || build(type, x, y)) stations.push([x, y - 1, 0], [x + 1, y + 2, 2]);
+  }
+  for (const y of [8, 13]) if (build('bay', 3, y)) stations.push([4, y, 1]);
+  for (let i = 0; P.moverRoom(port) < movers; i++) build('depot', 6 + i, low + 1);
+  P.layOut(g, port, { stations: stations.filter(o => !R.checkStation(g, port, ...o)) });
+  while (port.movers.length < movers) P.buyMover(g, port);
+  return g;
+}
+const supply = g => {
+  const port = g.ports[0], berths = P.of(port, 'berth');
+  for (const good of ['log', 'rice', 'fish', 'steel']) if (P.stock(port, good) + P.onTheWay(port, good) < 60) {
+    const berth = berths[port.ships.length % berths.length];
+    P.order(g, port, { good, qty: 40, berth: berth.id, arrival: P.nextFree(port, berth, g.time + GOODS[good].lead, P.slotFor(port, berth, 40)) });
+  }
+};
+const untilLocked = (g, hours) => { for (let h = 0; h < hours && !R.gridlock(g.ports[0]).length; h++) { supply(g); run(g, 1); } };
+
+test('too many movers on two-way roads gridlock, and clearing the road under one frees them with nothing lost', () => {
+  const g = crowd(9, 40), port = g.ports[0];
+  untilLocked(g, 500);
+  const [lock] = R.gridlock(port);
+  assert.ok(lock, 'never gridlocked');
+  assert.ok(lock.movers.length > 1 && R.isRoad(port, lock.at));
+  const here = () => lock.movers.map(id => JSON.stringify(port.movers.find(m => m.id === id).held)).join(), before = here();
+  run(g, 24);
+  assert.equal(here(), before, 'it cleared by itself');
+  assert.ok(R.gridlock(port).length, 'it cleared by itself');
+  assert.ok(port.locked);
+
+  // What a player would do: lift the road under a stuck mover and put it back.
+  for (const t of Object.values(port.market)) t.sell = false;
+  const boxes = port.movers.filter(m => m.box).length, kept = { ...port.roads };
+  const sq = port.movers.find(m => m.id === lock.movers[0]).held.find(o => !o.gate)?.sq ?? lock.at;
+  assert.equal(R.removeRoad(g, port, [sq]), null);
+  assert.ok(port.movers.some(m => m.off));
+  assert.equal(port.movers.filter(m => m.box).length, boxes, 'a box was lost');
+  Object.assign(port.roads, kept);
+  R.changed(port);
+  run(g, 24);
+  assert.notEqual(here(), before, 'still stuck');
+  assert.ok(!R.gridlock(port).some(o => lock.movers.every(id => o.movers.includes(id))), 'still stuck');
+});
+
+test('traffic is the same every time, and a save in the middle of a jam carries on exactly', () => {
+  const a = crowd(83, 40), b = crowd(83, 40);
+  for (let h = 0; h < 110 || h < 200 && !a.ports[0].movers.some(m => m.stuck > 0.2); h++) for (const g of [a, b]) { supply(g); run(g, 1); }
+  assert.ok(a.ports[0].movers.some(m => m.stuck > 0.2), 'nobody is waiting');
+  const c = P.load(JSON.parse(JSON.stringify(a)));
+  for (let h = 0; h < 30; h++) {
+    for (const g of [a, b, c]) { supply(g); run(g, 1); }
+    assert.ok(JSON.stringify(a) === JSON.stringify(b), `two games differ after ${h} hours`);
+    assert.ok(JSON.stringify(a) === JSON.stringify(c), `the save differs after ${h} hours`);
+  }
+});
+
+test('queues are counted where they happen', () => {
+  const g = crowd(84, 40), port = g.ports[0];
+  for (let h = 0; h < 130; h++) { supply(g); run(g, 1); }
+  assert.ok(Object.keys(port.flow).length > 20 && Object.keys(port.jam).length);
+  for (const k of [...Object.keys(port.flow), ...Object.keys(port.jam)]) assert.ok(R.isRoad(port, Math.floor(k / 4)));
 });

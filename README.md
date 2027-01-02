@@ -5,6 +5,7 @@ A 2D top-down port game about trading and making things. Order cargo days ahead,
 Open `index.html` in a browser. There is no build step or engine.
 
 - `data.js`: goods, recipes, buildings, customers and the balance numbers.
+- `roads.js`: roads, stations, routes and traffic, with no browser code.
 - `sim.js`: the whole game simulation, with no browser code.
 - `ui.js`: drawing and input.
 - `sim.test.js`: bots play full games to check balance and catch deadlocks. Run `node --test`, or `V=1 node --test` to see how each game went.

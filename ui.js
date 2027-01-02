@@ -43,7 +43,7 @@
 
   let s, port, speed = 0, tool = null, chosen = null, hover = null, notice = null, carry = 0, last = 0, painted = 0, pressing = 0, tab = 'contracts', sure = { id: null, until: 0 };
   let seen = new Map(), leaving = [];
-  let keepFor = 'log', upKey = null, peek = null, drag = null, turn = 0, shift = false;
+  let keepFor = 'log', upKey = null, peek = null, drag = null, turn = 0, shift = false, traffic = false;
   let draft = { good: 'log', qty: 16, arrival: 0, berth: null, every: 0, auto: true, contract: null };
 
   const berths = () => [...P.of(port, 'berth')].sort((a, b) => a.x - b.x);
@@ -89,6 +89,8 @@
     if (tool === 'reserve') return [`Click yards to keep them for ${keepFor ? GOODS[keepFor].name : 'anything'}.`];
     if (tool === 'upgrade') return [upKey ? `Click yards to make them ${UPGRADES.yard[upKey].name.toLowerCase()}, ${cash(UPGRADES.yard[upKey].cost)} each.` : 'Click a building to upgrade it.'];
     if (tool) return [`${BUILDINGS[tool].name}: ${BUILDINGS[tool].zone === 'beside' ? 'click next to a crane' : 'click the map to place it'}. ${R.needsStation(tool) ? 'It will need a station facing a road.' : tool === 'depot' ? 'Put it beside a road.' : BUILDINGS[tool].zone === 'quay' ? 'It needs a road below it.' : ''}`];
+    const [lock] = R.gridlock(port);
+    if (lock) return [`Gridlock: ${plural(lock.movers.length, 'mover')} waiting for each other${lock.behind.length ? `, with ${lock.behind.length} stuck behind` : ''}. Press J to see. Remove the road under one to free it, then give them more room.`, true];
     for (const o of port.ships) if (o.state === 'working' && s.time > o.arrival + o.slot)
       return [`${cap(GOODS[o.good].name)} ship overstaying at ${berthName(o.berth)} for ${cash(RULES.overstay)} an hour: ${P.shipStatus(s, port, o).toLowerCase()}. Click the berth to send it away.`, true];
     const cut = port.buildings.find(b => !b.closing && R.trouble(port, b));
@@ -358,6 +360,35 @@
       <div class="days">${days.join('')}</div></div>`;
   }
 
+  const SLOW_AT = 2, JAM_AT = 8;
+  const lost = jam => `${Math.max(1, Math.round(jam / RULES.speed * 60))} minutes`;
+  // What the queue on a square is for, if there is one now.
+  function cause(sq) {
+    const m = port.movers.find(m => m.stuck > 0.05 && m.held.at(-1)?.sq === sq);
+    return m ? queueFor(m) : '';
+  }
+  function queueFor(m) {
+    if (R.gridlock(port).some(o => o.movers.includes(m.id) || o.behind.includes(m.id))) return 'gridlocked';
+    const first = R.front(port, m), gate = R.docked(first) && R.net(port).gates.get(first.held[0].gate);
+    return gate ? `in the queue for ${placeName({ id: gate.depot || gate.serves[0] })}` : 'waiting for a gap in the traffic';
+  }
+  function jams() {
+    const worst = [];
+    for (const [k, jam] of Object.entries(port.jam).filter(([, n]) => n >= SLOW_AT).sort((a, b) => b[1] - a[1])) {
+      const sq = Math.floor(k / 4);
+      if (worst.every(o => Math.hypot(R.xOf(o.sq) - R.xOf(sq), R.yOf(o.sq) - R.yOf(sq)) > 4)) worst.push({ sq, jam });
+      if (worst.length === 3) break;
+    }
+    return worst.length ? worst.map(({ sq, jam }) => `<div class="line stat"><span>${lost(jam)} lost by each mover<br><span class="soft">${cap(cause(sq) || 'clear just now')}</span></span><button data-spot="${sq}">Show</button></div>`).join('') : '<p class="soft">No queues worth mentioning.</p>';
+  }
+  function setTraffic(on) { traffic = on; $('traffic').classList.toggle('on', on); painted = 0; }
+  function showLock() {
+    const [lock] = R.gridlock(port);
+    if (!lock) return say('There is no gridlock.');
+    setTraffic(true);
+    lookAt(R.xOf(lock.at), R.yOf(lock.at), 1.8);
+  }
+
   function drawMovers() {
     const n = port.movers.length, room = P.moverRoom(port), busy = Math.round(port.use * 100), quay = P.of(port, 'crane').reduce((t, c) => t + c.boxes.filter(o => !o.ship).length, 0);
     const fill = Math.min(room - n, Math.floor(s.money / RULES.moverCost));
@@ -369,6 +400,7 @@
       <div class="actions"><button class="primary" data-hire ${n >= room || s.money < RULES.moverCost ? 'disabled' : ''}>Buy 1 for ${cash(RULES.moverCost)}</button>${fill > 1 ? `<button data-hire="${fill}">${fill < room - n ? 'Buy' : 'Fill:'} ${fill} for ${cash(fill * RULES.moverCost)}</button>` : ''}<button data-sack ${n < 2 ? 'disabled' : ''}>${sure.id === 'mover' && performance.now() < sure.until ? 'Sure?' : `Sell 1 for ${cash(RULES.moverCost * RULES.refund)}`}</button></div>
       <p class="soft">Each costs ${cash(RULES.moverUpkeep)} a day to run.</p>
       ${n >= room ? `<div class="card slotcard line"><span>No room for more<br><span class="soft">A depot holds ${BUILDINGS.depot.movers} and costs ${cash(BUILDINGS.depot.cost)}</span></span><button data-build="depot">Build</button></div>` : ''}
+      <h2>Traffic</h2>${jams()}<div class="actions"><button data-traffic class="${traffic ? 'on' : ''}">${traffic ? 'Hide' : 'Show'} traffic (V)</button></div>
       <h2>What they do first</h2><ol class="order">${port.order.map((k, i) => `<li><b>${i + 1}</b><span>${WORK[k][0]}<br><span class="soft">${WORK[k][1]}</span></span>${i ? `<button data-prefer="${k}">Put first</button>` : ''}</li>`).join('')}</ol>
       <p class="soft">When there is none of the first to do, they move on to the next.</p>`);
   }
@@ -433,7 +465,7 @@
     const b = P.byId(port, chosen), stop = port.stations.find(o => o.id === chosen), mover = port.movers.find(o => o.id === chosen);
     if (stop) return drawStation(stop);
     if (mover) return put($('inspector'), `<span><b>Mover</b>: ${doing(mover)}</span>`);
-    if (!b) return put($('inspector'), '');
+    if (!b) return put($('inspector'), traffic ? trafficNote() : '');
     const spec = BUILDINGS[b.type], recipe = RECIPES[spec.recipe];
     const inside = o => Object.entries(o).filter(([, n]) => n).map(([k, n]) => some(n, k)).join(', ');
     const berth = b.type === 'berth' && berthDetail(b);
@@ -459,12 +491,21 @@
     const serves = !behind ? 'nothing' : behind.type === 'yard' ? plural(yards, 'yard') : `a ${BUILDINGS[behind.type].name.toLowerCase()}`;
     put($('inspector'), `<span><b>Station</b> for ${serves}${gate.road < 0 ? '. <span class="bad">Needs a road in front</span>' : busy ? `. ${plural(busy, 'mover')} on the way or here` : ''}</span><select id="station-use" aria-label="What it is for">${Object.entries(USES).map(([k, v]) => `<option value="${k}" ${k === o.use ? 'selected' : ''}>${v}</option>`).join('')}</select><button data-unstop="${o.id}">Remove</button>`);
   }
+  function trafficNote() {
+    const sq = hover && R.square(hover.x, hover.y);
+    if (hover && R.isRoad(port, sq)) {
+      const at = o => [0, 1, 2, 3].map(h => o[sq * 4 + h] || 0), flow = Math.round(at(port.flow).reduce((a, b) => a + b)), jam = Math.max(...at(port.jam)), why = cause(sq);
+      return `<span><b>Road</b>: ${plural(flow, 'mover')} an hour${jam >= 0.5 ? `, losing up to ${lost(jam)} each` : ', no waiting'}${why ? `. Now ${why}` : ''}</span>`;
+    }
+    return `<span class="key"><b>Traffic</b> <i style="background:${FLOW[0]}"></i>moving <i style="background:${FLOW[1]}"></i>slow <i style="background:${FLOW[2]}"></i>queueing. Thicker is busier. Point at a road for more.</span>`;
+  }
   const placeName = end => { const b = P.byId(port, end.id); return b ? b.type === 'crane' ? 'a crane' : `a ${BUILDINGS[b.type].name.toLowerCase()}` : 'nowhere'; };
-  const WHY = { 'no road': 'The road ends here', 'no way': 'No road leads where it needs to go', beside: 'Waiting beside the road to join it' };
+  const WHY = { 'no road': 'The road ends here', 'no way': 'No road leads where it needs to go', beside: 'Waiting beside the road to join it', turn: 'Letting another mover go first' };
   function doing(m) {
     const job = !m.task ? m.box ? `holding ${some(1, m.box.good)} with nowhere to take it` : m.parked ? 'parked, waiting for work' : 'going back to its depot'
       : m.box ? `taking ${some(1, m.box.good)} to ${placeName(m.task.to)}` : `fetching ${some(1, m.task.good)} from ${placeName(m.task.from)}`;
-    return `${job}${WHY[m.why] && m.stuck > 0.1 ? `. <span class="bad">${WHY[m.why]}</span>` : ''}`;
+    const why = WHY[m.why] || m.by?.length && cap(queueFor(m));
+    return `${job}${why && m.stuck > 0.1 ? `. <span class="bad">${why}${m.stuck > 1 ? `, for ${span(m.stuck)}` : ''}</span>` : ''}`;
   }
   const layingNote = () => {
     const path = drag.path, n = new Set(path.filter(sq => !R.isRoad(port, sq))).size;
@@ -600,6 +641,38 @@
     if (use !== 'unload') arrow(use === 'both' ? 7 : 0, true);
     g.restore();
   }
+  const FLOW = ['#39a0c6', '#f0a31c', '#c8281a'];
+  function drawTraffic(seenBy) {
+    g.lineCap = 'round';
+    for (const k of new Set([...Object.keys(port.flow), ...Object.keys(port.jam)])) {
+      const sq = Math.floor(k / 4), h = k % 4, x = R.xOf(sq), y = R.yOf(sq), jam = port.jam[k] || 0;
+      if (!R.isRoad(port, sq) || !seenBy(x, y, 1, 1)) continue;
+      const dx = [0, 1, 0, -1][h], dy = [-1, 0, 1, 0][h], cx = (x + 0.5 + dy * 0.22) * T, cy = (y + 0.5 - dx * 0.22) * T;
+      g.strokeStyle = FLOW[jam >= JAM_AT ? 2 : jam >= SLOW_AT ? 1 : 0];
+      g.lineWidth = Math.min(15, 4 + (port.flow[k] || 0));
+      g.beginPath(); g.moveTo(cx - dx * 12, cy - dy * 12); g.lineTo(cx + dx * 20, cy + dy * 20); g.stroke();
+    }
+    g.lineCap = 'butt';
+  }
+  const spot = m => { const at = R.drawn(port, m, carry / DT); return [(at.x + 0.5) * T, (at.y + 0.5) * T]; };
+  // Rings the movers that are holding each other up, with an arrow from each to the one in its way.
+  function drawLocks(now) {
+    const ring = R.gridlock(port).flatMap(o => o.movers), picked = port.movers.find(m => m.id === chosen && m.stuck > 0.05);
+    const arrow = (m, colour) => {
+      for (const o of port.movers) if (m.by?.includes(o.id) && (o.held.length || o.off)) {
+        const [ax, ay] = spot(m), [bx, by] = spot(o), far = Math.hypot(bx - ax, by - ay) || 1, dx = (bx - ax) / far, dy = (by - ay) / far, ex = bx - dx * 14, ey = by - dy * 14;
+        g.strokeStyle = g.fillStyle = colour; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(ax + dx * 14, ay + dy * 14); g.lineTo(ex, ey); g.stroke();
+        g.beginPath(); g.moveTo(ex + dx * 5, ey + dy * 5); g.lineTo(ex - dx * 7 + dy * 7, ey - dy * 7 - dx * 7); g.lineTo(ex - dx * 7 - dy * 7, ey - dy * 7 + dx * 7); g.fill();
+      }
+    };
+    if (picked && !ring.includes(picked.id)) arrow(picked, '#22292b');
+    for (const m of port.movers) if (ring.includes(m.id)) {
+      const [x, y] = spot(m);
+      g.strokeStyle = '#c8281a'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 17 + (still ? 0 : Math.sin(now / 250) * 2), 0, 7); g.stroke();
+      arrow(m, '#c8281a');
+    }
+  }
   function badge(x, y) { g.beginPath(); g.arc(x, y, 9, 0, 7); g.fillStyle = '#a8321f'; g.fill(); text('!', x, y + 5, '#fff', 14, 700); }
   function drawMover(m, at, x, y) {
     g.save();
@@ -676,6 +749,7 @@
     }
 
     drawRoads(seenBy);
+    if (traffic) drawTraffic(seenBy);
     for (const o of port.stations) if (seenBy(o.x, o.y, 1, 1)) drawStop(o.x * T, o.y * T, o.dir, o.use, R.net(port).gates.get(`s${o.id}`).road >= 0);
 
     for (const b of port.buildings) {
@@ -738,6 +812,8 @@
       drawMover(m, at, (at.x + 0.5) * T + (k ? 24 : 0), (at.y + 0.5) * T - (k ? 8 + k * 9 : 0));
     }
 
+    drawLocks(last);
+
     if (cam.z > 0.3) for (const b of port.buildings) if (!b.closing && seenBy(b.x, b.y, 1, 1) && R.trouble(port, b)) badge((b.x + P.width(b.type)) * T - 9, b.y * T + 9);
     const marked = P.byId(port, chosen) || port.stations.find(o => o.id === chosen);
     if (marked) { g.strokeStyle = '#22292b'; g.lineWidth = 2; g.strokeRect(marked.x * T, marked.y * T, (marked.type ? P.width(marked.type) : 1) * T, (marked.type ? P.height(marked.type) : 1) * T); }
@@ -797,6 +873,8 @@
     for (const sq of R.net(port).squares) m.fillRect(R.xOf(sq), R.yOf(sq), 1, 1);
     for (const b of port.buildings) { m.fillStyle = b.id === chosen ? '#c77f1a' : b.type === 'berth' ? '#22404a' : b.type === 'yard' ? '#9a8a62' : '#46565b'; m.fillRect(b.x, b.y, P.width(b.type), P.height(b.type)); }
     for (const o of port.ships) if (o.state !== 'sailing') { const b = P.byId(port, o.berth); m.fillStyle = '#e9c46a'; m.fillRect(b.x + 0.5, o.state === 'working' ? b.y + 0.5 : 0.3, 3, 1); }
+    m.fillStyle = '#c8281a';
+    for (const o of R.gridlock(port)) m.fillRect(R.xOf(o.at) - 1.5, R.yOf(o.at) - 1.5, 4, 4);
     const a = toMap(0, 0), z = toMap(size().w, size().h);
     m.strokeStyle = '#a8321f'; m.lineWidth = 0.8;
     m.strokeRect(Math.max(0.4, a.x / T), Math.max(0.4, a.y / T), Math.min(W, z.x / T) - Math.max(0, a.x / T) - 0.8, Math.min(H, z.y / T) - Math.max(0, a.y / T) - 0.8);
@@ -845,7 +923,7 @@
   for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, e => { if (end === 'pointercancel' || e.button === 1) mouse.drag = null; if (drag && end === 'pointerup' && e.button === 0) { finishLaying(); painted = 0; } });
   canvas.addEventListener('wheel', e => { e.preventDefault(); gliding = null; zoomAt(e.clientX, e.clientY, cam.z * Math.exp(-Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 100) * 0.002)); }, { passive: false });
   canvas.addEventListener('contextmenu', e => { e.preventDefault(); if (drag) { drag = null; return; } setTool(null); chosen = null; });
-  const jump = e => { const r = mini.getBoundingClientRect(); gliding = null; aim((e.clientX - r.left) / r.width * W * T, (e.clientY - r.top) / r.height * H * T); };
+  const jump = e => { const r = mini.getBoundingClientRect(); gliding = null; aim((e.clientX - r.left - mini.clientLeft) / mini.clientWidth * W * T, (e.clientY - r.top - mini.clientTop) / mini.clientHeight * H * T); };
   mini.addEventListener('pointerdown', e => { mini.setPointerCapture(e.pointerId); jump(e); });
   mini.addEventListener('pointermove', e => { if (e.buttons & 1) jump(e); });
   canvas.addEventListener('click', e => {
@@ -874,6 +952,8 @@
     tab: v => setTab(tab === v ? null : v),
     tool: v => setTool(v),
     keys: () => showKeys(),
+    traffic: () => setTraffic(!traffic),
+    spot: v => { setTraffic(true); lookAt(R.xOf(+v), R.yOf(+v), 1.6); },
     drop: () => setTool(null),
     turn: () => { turn++; },
     unstop: v => attempt(R.removeStation(s, port, +v)),
@@ -980,7 +1060,7 @@
     s = P.newGame(); [port] = s.ports; R.watch(port); setSpeed(0); setTab('contracts'); goHome(); save();
   });
   const TABS = ['contracts', 'ships', 'movers', 'stock', 'build'];
-  const KEYS = [['W A S D or arrows', 'Move the map'], ['Mouse at the edge', 'Move the map'], ['Wheel', 'Zoom towards the cursor'], ['Middle button', 'Drag the map'], ['H', 'Go to your port'], ['1 to 5', 'Open or close a panel'], ['T', 'Timetable'], ['M', 'Minimap'], ['G', 'Lay roads'], ['O', 'Make a road one-way'], ['F', 'Place stations, and R to turn them'], ['X', 'Remove things'], ['Space', 'Pause or play'], ['- and +', 'Slower or faster'], ['Right click or Esc', 'Put down what you are building'], ['?', 'This list']];
+  const KEYS = [['W A S D or arrows', 'Move the map'], ['Mouse at the edge', 'Move the map'], ['Wheel', 'Zoom towards the cursor'], ['Middle button', 'Drag the map'], ['H', 'Go to your port'], ['1 to 5', 'Open or close a panel'], ['T', 'Timetable'], ['M', 'Minimap'], ['V', 'Show traffic'], ['J', 'Go to a gridlock'], ['G', 'Lay roads'], ['O', 'Make a road one-way'], ['F', 'Place stations, and R to turn them'], ['X', 'Remove things'], ['Space', 'Pause or play'], ['- and +', 'Slower or faster'], ['Right click or Esc', 'Put down what you are building'], ['?', 'This list']];
   function showKeys() {
     $('keys').innerHTML = `<h2>Keys</h2><table><tbody>${KEYS.map(([k, v]) => `<tr><td><b>${k}</b></td><td>${v}</td></tr>`).join('')}</tbody></table><label class="check"><input type="checkbox" id="edge" ${edgeOn ? 'checked' : ''}> Move the map when the mouse is at the edge of the window</label><button data-shut>Close</button>`;
     $('keys').showModal();
@@ -992,6 +1072,8 @@
     h: () => goHome(),
     t: () => { $('berths').hidden = !$('berths').hidden; },
     m: () => { mini.hidden = !mini.hidden; },
+    v: () => setTraffic(!traffic),
+    j: () => showLock(),
     '-': () => setSpeed({ 8: 3, 3: 1 }[speed] || 0),
     '+': () => setSpeed({ 0: 1, 1: 3 }[speed] || 8),
     '?': () => showKeys(),
@@ -1031,6 +1113,7 @@
       if ((e.type === 'rush' || e.type === 'passing') && $('slow').checked && speed > 1) setSpeed(1);
       if (e.type === 'rush') say(`Rush job: ${some(e.qty, e.good)}, at nearly double the usual pay. See Contracts.`);
       if (e.type === 'passing') say(`A passing ship is selling ${some(e.qty, e.good)} cheaply. See Contracts.`);
+      if (e.type === 'gridlock') { if ($('slow').checked && speed > 1) setSpeed(1); notice = null; }
       if (e.type === 'lost') say(`${e.customer} has had enough and gone elsewhere for a while.`, true);
       if (e.type === 'bonus') say(`${e.customer} paid a ${cash(e.pay)} bonus for the finished deal.`);
       if (e.type === 'spoiled') spoiled[e.good] = (spoiled[e.good] || 0) + 1;
