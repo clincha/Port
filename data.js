@@ -31,6 +31,7 @@
     stage: { name: 'Loading block', blurb: 'movers fill it before a ship comes, and the crane lifts straight from it', zone: 'crane', cost: 300, upkeep: 2, slots: 4 },
     office: { name: 'Office', blurb: 'lets you hold one more contract', zone: 'land', cost: 700, upkeep: 6, contracts: 1, max: 3 },
     buyer: { name: 'Buying office', blurb: 'orders cargo when it falls below what you chose to keep', zone: 'land', cost: 1500, upkeep: 12, max: 1, trust: 8 },
+    booker: { name: 'Contract booker', blurb: 'takes contracts for one product and books their ships, with a berth to itself', zone: 'land', cost: 3000, upkeep: 20, trust: 12 },
   };
 
   // Each building can have one, for good. Numbers multiply, apart from cost, upkeep, movers, grace, offers and days.

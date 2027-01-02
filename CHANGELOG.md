@@ -2,6 +2,14 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.7.0] - 2027-01-02
+
+### Added
+
+- Contract booker, at 12 trust. Choose a product and a berth, and it takes contracts for that product that the forecast says will be ready in time, then books their ships. It works on one at a time, on top of the contracts you can hold yourself. Nothing else can use its berth
+
+Games from v0.6.1 carry on. The old save is kept too, so going back to v0.6.1 returns to it as it was.
+
 ## [0.6.1] - 2027-01-02
 
 ### Added

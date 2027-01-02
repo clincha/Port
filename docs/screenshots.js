@@ -1,4 +1,4 @@
-// Usage: node docs/screenshots.js v0.6.0 [path to chromium]. Needs playwright.
+// Usage: node docs/screenshots.js v0.7.0 [path to chromium]. Needs playwright.
 const { mkdirSync } = require('node:fs');
 const { chromium } = require('playwright');
 require('../data.js');
@@ -55,7 +55,7 @@ function busyPort() {
   const browser = await chromium.launch({ executablePath });
   const open = async (options, save) => {
     const context = await browser.newContext({ deviceScaleFactor: 2, ...options });
-    if (save) await context.addInitScript(s => localStorage.setItem('port-6', s), JSON.stringify(save));
+    if (save) await context.addInitScript(s => localStorage.setItem('port-7', s), JSON.stringify(save));
     const tab = await context.newPage();
     tab.on('pageerror', e => { throw e; });
     await tab.goto(page);
@@ -92,6 +92,25 @@ function busyPort() {
   await busy.mouse.click(map.x + map.width * 17 / 24, map.y + map.height * 10 / 14);
   await busy.waitForTimeout(400);
   await busy.locator('#upgrade').screenshot({ path: `${out}upgrade.png` });
+
+  const late = busyPort(), home = late.ports[0];
+  late.money = 30000;
+  const put = (type, x, y) => { const err = P.build(late, home, type, x, y); if (err) throw Error(`${type} ${x},${y}: ${err}`); };
+  put('berth', 1, QUAY - 2);
+  put('crane', 2, QUAY);
+  put('berth', 20, QUAY - 2);
+  put('crane', 21, QUAY);
+  ['lumber', 'sushi'].forEach((good, i) => {
+    put('booker', 4 + i, 9);
+    const err = P.setBooker(late, home, P.of(home, 'booker')[i].id, { good, berth: P.of(home, 'berth')[2 + i].id });
+    if (err) throw Error(err);
+  });
+  for (const good of ['log', 'lumber', 'rice', 'fish']) P.trade(home, good).keep = 20;
+  for (let i = 0; i < 24 * 9 / 0.05; i++) P.step(late, 0.05);
+  late.events = [];
+  const booked = await open(desktop, late), plot = await booked.locator('#map').boundingBox();
+  await booked.mouse.click(plot.x + plot.width * 4.5 / 24, plot.y + plot.height * 9.5 / 14);
+  await shot(booked, 'booker');
 
   const phone = await open({ viewport: { width: 412, height: 785 }, isMobile: true, hasTouch: true }, busyPort());
   await phone.click('[data-speed="1"]');

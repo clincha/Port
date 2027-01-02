@@ -24,7 +24,7 @@
   // Game: time, money and contracts. Port: everything in one place, so a game can hold several.
   function newGame(seed = Date.now() | 0) {
     const g = {
-      v: 6, seed, time: 0, money: RULES.startMoney, loan: 0, trust: RULES.startTrust, bestTrust: RULES.startTrust, nextId: 1,
+      v: 7, seed, time: 0, money: RULES.startMoney, loan: 0, trust: RULES.startTrust, bestTrust: RULES.startTrust, nextId: 1,
       ports: [], offers: [], contracts: [], history: [], events: [], customers: {}, nextEvent: RULES.firstEvent, rushNext: true,
       stats: { sales: 0, contracts: 0, goods: 0, shipping: 0, upkeep: 0, built: 0, penalties: 0, refunds: 0, loans: 0, repaid: 0, delivered: 0, onTime: 0, spoiled: 0 },
     };
@@ -81,6 +81,10 @@
   const cranesAt = (port, berth) => of(port, 'crane').filter(c => c.x >= berth.x && c.x < berth.x + width('berth'));
   const stagesAt = (port, berth) => of(port, 'stage').filter(c => c.x >= berth.x && c.x < berth.x + width('berth'));
   const berthOf = (port, b) => of(port, 'berth').find(o => b.x >= o.x && b.x < o.x + width('berth'));
+  // The contract booker that has a berth to itself, and the berths left for everything else.
+  const bookerAt = (port, berth) => of(port, 'booker').find(b => !b.closing && b.berth === berth.id);
+  const openBerths = port => of(port, 'berth').filter(b => !b.closing && !bookerAt(port, b) && cranesAt(port, b).some(c => !c.closing));
+  const bookerFor = (port, c) => of(port, 'booker').find(b => !b.closing && b.id === c.booker);
   const factories = (port, good) => port.buildings.filter(b => spec(b).recipe && !b.closing && (!good || RECIPES[spec(b).recipe].out[good]));
 
   // Building
@@ -317,6 +321,7 @@
     if (!GOODS[good]?.buy || !unlocked(g, GOODS[good])) return 'You cannot order that yet';
     if (!b || b.type !== 'berth' || b.closing) return 'Pick a berth';
     if (!cranesAt(port, b).some(c => !c.closing)) return 'That berth has no crane';
+    if (bookerAt(port, b)) return 'A contract booker runs that berth';
     if (!(qty >= RULES.minShip && qty <= RULES.maxShip)) return `Ships carry ${RULES.minShip} to ${RULES.maxShip} boxes`;
     if (arrival < g.time + GOODS[good].lead) return 'It cannot get here that soon';
     if (g.money < orderCost(port, good, qty)) return `Costs $${orderCost(port, good, qty)}`;
@@ -415,8 +420,7 @@
 
   // The berth that could take the passing ship soonest.
   function passingSlot(g, port) {
-    return of(port, 'berth').filter(b => !b.closing && cranesAt(port, b).some(c => !c.closing))
-      .map(b => ({ berth: b.id, arrival: nextFree(port, b, g.time + 3, slotFor(port, b, port.passing.qty)) })).sort((a, b) => a.arrival - b.arrival)[0];
+    return openBerths(port).map(b => ({ berth: b.id, arrival: nextFree(port, b, g.time + 3, slotFor(port, b, port.passing.qty)) })).sort((a, b) => a.arrival - b.arrival)[0];
   }
   function takePassing(g, port) {
     const p = port.passing;
@@ -433,17 +437,17 @@
 
   const contractSlots = port => 1 + of(port, 'office').filter(b => !b.closing).length;
 
-  // Rush jobs come on top, or there would never be room for one.
-  const slotsUsed = g => g.contracts.filter(c => !c.rush).length;
+  // Rush jobs come on top, or there would never be room for one. So do those taken by a contract booker.
+  const slotsUsed = g => g.contracts.filter(c => !c.rush && !g.ports.some(p => bookerFor(p, c))).length;
 
   const dueOf = (g, { hours, days }) => hours ? Math.ceil(g.time + hours) : (Math.floor(g.time / 24) + days) * 24;
-  function acceptContract(g, port, id) {
+  function acceptContract(g, port, id, booker) {
     const offer = g.offers.find(o => o.id === id);
     if (!offer) return 'That offer has gone';
-    if (!offer.rush && slotsUsed(g) >= contractSlots(port)) return 'Finish a contract first, or build an office to hold more';
+    if (!booker && !offer.rush && slotsUsed(g) >= contractSlots(port)) return 'Finish a contract first, or build an office to hold more';
     g.offers = g.offers.filter(o => o !== offer);
     const { days, hours, expires, ...rest } = offer;
-    g.contracts.push({ ...rest, ...rest.rounds && { round: 1 }, port: port.id, due: dueOf(g, offer) });
+    g.contracts.push({ ...rest, ...rest.rounds && { round: 1 }, port: port.id, due: dueOf(g, offer), ...booker && { booker } });
     return null;
   }
 
@@ -453,6 +457,7 @@
     if (port.ships.some(o => o.contract === c.id)) return 'Its ship is already booked';
     if (!b || b.type !== 'berth' || b.closing) return 'Pick a berth';
     if (!cranesAt(port, b).some(o => !o.closing)) return 'That berth has no crane';
+    if (bookerAt(port, b) && bookerAt(port, b) !== bookerFor(port, c)) return 'A contract booker runs that berth';
     if (arrival < g.time + RULES.collectLead) return 'A ship needs a day to get here';
     return null;
   }
@@ -671,13 +676,65 @@
       const level = tally(g, port)[good].spare + onTheWay(port, good) + repeats;
       if (level >= keep) continue;
       const qty = Math.min(RULES.maxShip, Math.max(8, Math.ceil(Math.max(keep - level, keep / 2))));
-      const open = of(port, 'berth').filter(b => !b.closing && cranesAt(port, b).some(c => !c.closing)), choice = open.filter(b => b.id === port.buyerBerth);
+      const open = openBerths(port), choice = open.filter(b => b.id === port.buyerBerth);
       const slot = (choice.length ? choice : open).map(b => ({ berth: b.id, arrival: nextFree(port, b, g.time + GOODS[good].lead, slotFor(port, b, qty)) })).sort((a, b) => a.arrival - b.arrival)[0];
       if (!slot) continue;
       if (g.money >= orderCost(port, good, qty)) { sail(g, port, { good, qty, ...slot }); continue; }
       if (g.time < (port.buyerTold || 0)) continue;
       port.buyerTold = g.time + 24;
       g.events.push({ type: 'broke', good, qty });
+    }
+  }
+
+  function setBooker(g, port, id, { good, berth }) {
+    const b = byId(port, id);
+    if (good !== undefined) {
+      if (good && (!GOODS[good]?.contract || !unlocked(g, GOODS[good]))) return 'You cannot get contracts for that yet';
+      b.good = good || null;
+    }
+    if (berth === undefined) return null;
+    const at = berth && byId(port, berth);
+    if (at) {
+      if (at.type !== 'berth' || at.closing) return 'Pick a berth';
+      if (!cranesAt(port, at).some(c => !c.closing)) return 'That berth has no crane';
+      if (bookerAt(port, at) && bookerAt(port, at) !== b) return 'Another contract booker runs that berth';
+      if (!openBerths(port).some(o => o !== at)) return 'Keep a berth for your own ships. Build another first';
+      if (port.standing.some(o => o.berth === at.id)) return 'Stop the repeat orders at that berth first';
+    }
+    b.berth = at ? at.id : null;
+    return null;
+  }
+
+  // Each booker works on one contract at a time. It leaves rush jobs and long deals, as those are worth choosing.
+  // They take turns to look, every 3 hours, as forecasts are slow on a phone.
+  function stepBookers(g, port) {
+    for (const [i, b] of of(port, 'booker').entries()) {
+      if (Math.floor(g.time) % 3 !== i % 3) continue;
+      const berth = !b.closing && b.berth && byId(port, b.berth);
+      if (!berth || berth.closing || !b.good || !cranesAt(port, berth).some(c => !c.closing)) continue;
+      const mine = g.contracts.find(c => c.booker === b.id), soonest = g.time + RULES.collectLead;
+      const lastArrival = (due, qty) => Math.floor(due - workHours(port, berth, qty) - 4);
+      const visit = (readyAt, qty) => nextFree(port, berth, Math.max(soonest, readyAt + 4), slotFor(port, berth, qty));
+      if (mine) {
+        if (port.ships.some(o => o.contract === mine.id)) continue;
+        const { readyAt } = forecast(g, port).get(mine.id);
+        if (readyAt != null || soonest >= lastArrival(mine.due, mine.qty)) bookCollection(g, port, { contract: mine.id, berth: berth.id, arrival: visit(readyAt ?? g.time, mine.qty) });
+        continue;
+      }
+      const offers = g.offers.filter(o => o.good === b.good && !o.rush && !o.rounds).sort((p, q) => q.pay - p.pay);
+      if (!offers.length) continue;
+      const before = forecast(g, port);
+      for (const o of offers) {
+        const deal = { ...o, port: port.id, due: dueOf(g, o) }, after = forecast(g, port, [deal]), { readyAt, spoilsAt } = after.get(o.id);
+        if (readyAt == null) continue;
+        const arrival = visit(readyAt, o.qty), all = plans(g, port, [deal]), { yards, tight } = all.find(p => p.id === o.id);
+        if (arrival > lastArrival(deal.due, o.qty) || spoilsAt != null && spoilsAt < arrival + workHours(port, berth, o.qty) || yards && !tight) continue;
+        if (all.some(p => p.id !== o.id && before.get(p.id).readyAt != null && before.get(p.id).readyAt <= p.shipBy && !(after.get(p.id).readyAt != null && after.get(p.id).readyAt <= p.shipBy))) continue;
+        acceptContract(g, port, o.id, b.id);
+        bookCollection(g, port, { contract: g.contracts.at(-1).id, berth: berth.id, arrival });
+        g.events.push({ type: 'booked', good: o.good, qty: o.qty, pay: o.pay });
+        break;
+      }
     }
   }
 
@@ -914,7 +971,7 @@
       if (port.passing?.expires < g.time) port.passing = null;
       chanceEvent(g, port);
       stepStanding(g, port);
-      if (Math.floor(g.time) > hour) stepBuyer(g, port);
+      if (Math.floor(g.time) > hour) { stepBuyer(g, port); stepBookers(g, port); }
       stepShips(g, port, dt);
       spoil(g, port, dt);
       const idle = new Set();
@@ -963,12 +1020,12 @@
     return ship.staged || stock(port, ship.good) ? 'Waiting for movers' : `Waiting for ${GOODS[ship.good].name}`;
   }
 
-  const load = g => g?.v === 5 ? Object.assign(g, { v: 6 }) : g?.v === 6 ? g : null;
+  const load = g => g?.v === 5 || g?.v === 6 ? Object.assign(g, { v: 7 }) : g?.v === 7 ? g : null;
 
   root.PortSim = {
     newGame, load, step, build, canPlace, demolish, order, checkOrder, orderCost, cancelStanding, borrow,
     acceptContract, bookCollection, sendAway, checkCollection, plan, plans, contractSlots, reserve, roomFor, makes, costToMake, timetable, clash, nextFree, slotFor, workHours,
-    trade, price, buyPrice, buyMover, sellMover, moverRoom, prefer, passingSlot, takePassing, standingOf, levelOf, slotsUsed, saved, tally, forecast, dueOf, upgrade, upgradeError, slotsOf, moversIn, isStorage, makers, stock, held, madeBy, onTheWay, capacity, freeSlots, dailyCost, status, shipStatus, unlocked,
+    trade, price, buyPrice, buyMover, sellMover, moverRoom, prefer, passingSlot, takePassing, standingOf, levelOf, slotsUsed, saved, tally, forecast, dueOf, upgrade, upgradeError, setBooker, bookerAt, bookerFor, openBerths, slotsOf, moversIn, isStorage, makers, stock, held, madeBy, onTheWay, capacity, freeSlots, dailyCost, status, shipStatus, unlocked,
     of, byId, cranesAt, factories, width, height, sum,
   };
 })(typeof window === 'undefined' ? globalThis : window);
