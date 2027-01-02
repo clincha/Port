@@ -1,6 +1,6 @@
 # Features
 
-What the game does as of v0.6.0. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
+What the game does as of v0.6.1. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
 
 ![A busy port](images/v0.6.0/busy-port.png)
 
@@ -67,11 +67,13 @@ The game slows to 1x when either turns up. You can switch that off under Contrac
 
 ## Movers
 
-![Movers](images/v0.6.0/movers.png)
+![Movers](images/v0.6.1/movers.png)
 
 Movers carry every box between the quay, yards, factories and trucks. Cranes only lift between the ship and the quay, and stop when the quay below them is full.
 
-You start with 3. Each one costs $300, plus $4 a day, and a depot has room for 4. The Movers tab shows how busy they have been, and lets you choose what they do first: ships, factories or trucks.
+You start with 3. Each one costs $300, plus $4 a day, and a depot has room for 4. The Movers tab shows how busy they were each hour for the last 5 days. Point at the graph, or tap it, to read one hour. "Fill" buys enough movers for all the free spaces, or as many as you can pay for.
+
+The tab also lets you choose what they do first: ships, factories or trucks.
 
 ## Ordering ships
 

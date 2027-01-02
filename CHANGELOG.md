@@ -2,6 +2,15 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.6.1] - 2027-01-02
+
+### Added
+
+- The Movers tab has a graph of how busy your movers were each hour for the last 5 days. Point at it, or tap it, to read an hour
+- A button to fill every free mover space at once, or as many as you can pay for
+
+Games from v0.6.0 carry on. The graph starts empty.
+
 ## [0.6.0] - 2027-01-02
 
 ### Added
