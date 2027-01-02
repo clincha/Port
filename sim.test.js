@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 require('./data.js');
-const { GOODS, RECIPES, BUILDINGS, CUSTOMERS, RULES, QUAY } = globalThis.PortData;
+const { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, RULES, QUAY } = globalThis.PortData;
 // A chain that only exists here, to prove new ones need data and no code.
 GOODS.cloth = { name: 'cloth', buy: 30, lead: 96, trust: 0 };
 GOODS.sail = { name: 'sails', price: 100, trust: 99, contract: 10 };
@@ -24,7 +24,7 @@ function bare(seed) {
 function check(g) {
   const port = g.ports[0];
   for (const b of port.buildings) {
-    if (b.boxes) assert.ok(b.reservedIn >= 0 && b.boxes.length + b.reservedIn <= BUILDINGS[b.type].slots * (b.type === 'crane' ? 2 : 1), `${b.type} overfilled`);
+    if (b.boxes) assert.ok(b.reservedIn >= 0 && b.boxes.length + b.reservedIn <= P.slotsOf(b) * (b.type === 'crane' ? 2 : 1), `${b.type} overfilled`);
     for (const o of [b.input, b.output, b.coming]) if (o) assert.ok(Object.values(o).every(n => n >= 0));
   }
   const heading = {};
@@ -406,4 +406,139 @@ test('the workshop gets the lumber its contract was given, ahead of less urgent 
   run(g, 48);
   assert.ok(P.stock(port, 'furniture') >= 8, `made ${P.stock(port, 'furniture')}`);
   assert.ok(P.stock(port, 'lumber') >= 44, 'the most urgent lumber contract keeps its lumber');
+});
+
+// A roomy port with one of each thing asked for.
+function rich(seed, ...types) {
+  const g = bare(seed), port = g.ports[0];
+  Object.assign(g, { money: 1e6, bestTrust: 99, nextEvent: Infinity });
+  for (let x = 0; x < 24; x++) if (!P.canPlace(g, port, 'yard', x, 6)) P.build(g, port, 'yard', x, 6);
+  types.forEach((type, i) => assert.equal(P.build(g, port, type, [14, 17, 20, 3, 6][i], 9), null, type));
+  return g;
+}
+const fill = (b, good, n, born = 0) => { for (let i = 0; i < n; i++) b.boxes.push({ good, born }); };
+
+test('anything that goes on land can also go beside the road', () => {
+  const g = rich(30), port = g.ports[0];
+  assert.equal(P.canPlace(g, port, 'workshop', 16, 11), null);
+  assert.ok(P.canPlace(g, port, 'workshop', 16, 12));
+});
+
+test('a building takes one upgrade, and each does what it says', () => {
+  const g = rich(31, 'sawmill', 'depot'), port = g.ports[0], [yard] = P.of(port, 'yard'), [mill] = P.of(port, 'sawmill');
+  const space = P.capacity(port), room = P.moverRoom(port), cost = P.dailyCost(port);
+  assert.equal(P.upgrade(g, port, yard.id, 'stacked'), null);
+  assert.match(P.upgrade(g, port, yard.id, 'chilled'), /already/);
+  assert.ok(P.upgrade(g, port, yard.id, 'nonsense'));
+  assert.equal(P.capacity(port), space + 4);
+  assert.equal(P.upgrade(g, port, P.of(port, 'depot')[1].id, 'big'), null);
+  assert.equal(P.moverRoom(port), room + 3);
+  assert.equal(P.upgrade(g, port, mill.id, 'careful'), null);
+  assert.equal(P.dailyCost(port), cost + 1 + 1 + 2);
+  port.market.lumber.sell = false;
+  fill(P.of(port, 'yard')[3], 'log', 4);
+  run(g, 40);
+  assert.equal(P.tally(g, port).lumber.have, 12);
+});
+
+test('stores take only their goods, and cold keeps them fresh', () => {
+  const g = rich(32, 'shed', 'cold'), port = g.ports[0], [shed] = P.of(port, 'shed'), [cold] = P.of(port, 'cold'), [berth] = P.of(port, 'berth');
+  port.market.sushi.sell = false;
+  fill(cold, 'sushi', 5);
+  fill(P.of(port, 'yard')[0], 'sushi', 4);
+  P.order(g, port, { good: 'log', qty: 20, arrival: 80, berth: berth.id });
+  P.order(g, port, { good: 'steel', qty: 10, arrival: 110, berth: berth.id });
+  run(g, GOODS.sushi.fresh + 30);
+  assert.equal(shed.boxes.filter(o => o.good === 'log').length, 20);
+  assert.ok(!cold.boxes.some(o => o.good === 'steel') && !shed.boxes.some(o => o.good === 'steel'));
+  assert.equal(P.stock(port, 'sushi'), 5);
+});
+
+test('a Most stops factories, and sells what is over it', () => {
+  const g = rich(33, 'sawmill'), port = g.ports[0], yards = P.of(port, 'yard');
+  Object.assign(port.market.lumber, { sell: false, most: 10 });
+  for (const y of yards.slice(0, 10)) fill(y, 'log', 4);
+  run(g, 60);
+  const { have } = P.tally(g, port).lumber;
+  assert.ok(have >= 10 && have <= 16, `${have}`);
+  port.market.log.most = 5;
+  run(g, 60);
+  assert.ok(P.stock(port, 'log') <= 6, `${P.stock(port, 'log')}`);
+  assert.ok(g.stats.sales > 100);
+});
+
+test('the buying office keeps stock up, and does nothing without money', () => {
+  const g = rich(34, 'buyer'), port = g.ports[0];
+  port.market.log.keep = 30;
+  run(g, 24 * 8);
+  assert.ok(P.tally(g, port).log.have >= 30, `${P.tally(g, port).log.have}`);
+  const spent = g.stats.goods;
+  run(g, 24 * 8);
+  assert.equal(g.stats.goods, spent, 'no more orders while there is enough');
+  port.market.log.keep = 60;
+  g.money = 0;
+  g.events = [];
+  run(g, 30);
+  assert.equal(g.stats.goods, spent);
+  assert.ok(g.events.filter(e => e.type === 'broke').length <= 2);
+});
+
+test('forecasts come close to what happens', () => {
+  const errors = [];
+  for (let seed = 1; seed <= 5; seed++) {
+    const g = P.newGame(seed);
+    for (let day = 0; day < 50; day++) {
+      run(g, 24, planner);
+      if (day % 5) continue;
+      const copy = P.load(JSON.parse(JSON.stringify(g))), port = copy.ports[0], guess = P.forecast(copy, port), waiting = new Set(P.plans(copy, port).filter(p => p.ready < p.contract.qty && guess.get(p.id).readyAt).map(p => p.id));
+      copy.nextEvent = Infinity;
+      for (let h = 0; h < 24 * 8 && waiting.size; h++) {
+        run(copy, 1);
+        copy.offers = [];
+        for (const p of P.plans(copy, port)) if (waiting.has(p.id) && p.ready >= p.contract.qty) { errors.push(copy.time - guess.get(p.id).readyAt); waiting.delete(p.id); }
+      }
+    }
+  }
+  errors.sort((a, b) => a - b);
+  const at = q => errors[Math.floor(q * (errors.length - 1))];
+  assert.ok(errors.length > 15 && at(0.1) > -14 && at(0.8) < 14, `${errors.length}: ${at(0.1)} to ${at(0.8)}`);
+});
+
+test('repeat orders count towards what a contract needs', () => {
+  const g = rich(35, 'sawmill'), port = g.ports[0], [berth] = P.of(port, 'berth');
+  g.contracts = [{ id: 900, good: 'lumber', qty: 40, pay: 900, customer: 'x', port: port.id, due: 24 * 12 }];
+  assert.equal(P.plans(g, port)[0].inputs[0].short, 20);
+  P.order(g, port, { good: 'log', qty: 10, arrival: 80, berth: berth.id, every: 48 });
+  assert.equal(P.plans(g, port)[0].inputs[0].short, 0);
+  assert.ok(P.forecast(g, port).get(900).readyAt < 24 * 12);
+});
+
+test('nothing breaks with upgrades, stores and limits changed at random', () => {
+  for (let seed = 40; seed < 43; seed++) {
+    const g = P.newGame(seed), port = g.ports[0];
+    let n = seed;
+    const roll = k => (n = (n * 1103515245 + 12345) % 2147483648) % k;
+    Object.assign(g, { money: 2e4, bestTrust: 20, trust: 20 });
+    run(g, 24 * 30, g => {
+      planner(g);
+      if (roll(6)) return;
+      const b = port.buildings[roll(port.buildings.length)], options = Object.keys(UPGRADES[b.type] || {});
+      if (options.length) P.upgrade(g, port, b.id, options[roll(options.length)]);
+      const good = Object.keys(GOODS)[roll(7)];
+      if (good !== 'cloth') Object.assign(P.trade(port, good), { keep: roll(30), most: roll(2) ? null : roll(60) + 10 });
+      tryBuild(g, ['shed', 'cold', 'buyer'][roll(3)], [roll(24), 10]);
+      if (g.money < 2000) g.money += 5000;
+    });
+    assert.ok(g.stats.delivered > 1, `seed ${seed} delivered ${g.stats.delivered}`);
+  }
+});
+
+test('a v0.5 game carries on', () => {
+  const g = P.newGame(45);
+  run(g, 24 * 10, planner);
+  const old = JSON.parse(JSON.stringify(g));
+  old.v = 5;
+  const now = P.load(old);
+  assert.equal(now.v, 6);
+  run(now, 24 * 10, planner);
 });

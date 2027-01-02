@@ -21,6 +21,8 @@
     berth: { name: 'Berth', blurb: 'room for one ship', zone: 'water', w: 4, h: 2, cost: 1800, upkeep: 10, required: true },
     crane: { name: 'Crane', blurb: 'lifts boxes between ship and quay', zone: 'quay', cost: 700, upkeep: 6, slots: 3, required: true },
     yard: { name: 'Yard', blurb: 'stores 4 boxes', zone: 'land', cost: 120, upkeep: 1, slots: 4, required: true },
+    shed: { name: 'Timber shed', blurb: 'holds 32 boxes, logs and lumber only', zone: 'land', w: 2, h: 2, cost: 800, upkeep: 4, slots: 32, holds: ['log', 'lumber'] },
+    cold: { name: 'Cold store', blurb: 'holds 24 boxes, fish and sushi only, which last twice as long', zone: 'land', w: 2, h: 2, cost: 1100, upkeep: 16, slots: 24, holds: ['fish', 'sushi'], fresh: 2, trust: 3 },
     bay: { name: 'Truck bay', blurb: 'sells to the local market', zone: 'road', cost: 500, upkeep: 4, required: true },
     sawmill: { name: 'Sawmill', blurb: 'logs into lumber', zone: 'land', w: 2, h: 2, cost: 800, upkeep: 8, recipe: 'lumber', trust: 0 },
     kitchen: { name: 'Sushi kitchen', blurb: 'rice and fish into sushi', zone: 'land', w: 2, h: 2, cost: 1400, upkeep: 12, recipe: 'sushi', trust: 3 },
@@ -28,6 +30,21 @@
     depot: { name: 'Mover depot', blurb: 'home for 4 movers', zone: 'land', cost: 250, upkeep: 1, movers: 4, required: true },
     stage: { name: 'Loading block', blurb: 'movers fill it before a ship comes, and the crane lifts straight from it', zone: 'crane', cost: 300, upkeep: 2, slots: 4 },
     office: { name: 'Office', blurb: 'lets you hold one more contract', zone: 'land', cost: 700, upkeep: 6, contracts: 1, max: 3 },
+    buyer: { name: 'Buying office', blurb: 'orders cargo when it falls below what you chose to keep', zone: 'land', cost: 1500, upkeep: 12, max: 1, trust: 8 },
+  };
+
+  // Each building can have one, for good. Numbers multiply, apart from cost, upkeep, movers, grace, offers and days.
+  const QUICK = { name: 'Quick', blurb: 'Works half as fast again', speed: 1.5 }, CAREFUL = { name: 'Careful', blurb: 'Makes half as much again from the same goods, but takes half as long again', speed: 1 / 1.5, yield: 1.5 };
+  const UPGRADES = {
+    berth: { crew: { name: 'Second crew', blurb: 'Its cranes work a third faster', cost: 1000, upkeep: 14, lift: 1.33 }, patient: { name: 'Mooring deal', blurb: 'No overstay fees for the first 12 hours', cost: 600, upkeep: 2, grace: 12 } },
+    crane: { fast: { name: 'Fast hoist', blurb: 'Lifts half as fast again', cost: 500, upkeep: 8, lift: 1.5 }, wide: { name: 'Wide apron', blurb: 'Twice the room on the quay, so it waits less for movers', cost: 300, upkeep: 1, slots: 2 } },
+    yard: { stacked: { name: 'Stacked', blurb: 'Holds 8 boxes, but movers take longer to reach them', cost: 90, upkeep: 1, slots: 2, handle: 4 }, chilled: { name: 'Chilled', blurb: 'Fish and sushi last half as long again', cost: 110, upkeep: 2, fresh: 1.5 } },
+    bay: { busy: { name: 'Second truck', blurb: 'Serves twice as many movers at once, each twice as fast', cost: 400, upkeep: 8, queue: 2, handle: 0.5 }, market: { name: 'Market stall', blurb: 'Sells for 10% more, but each sale takes three times as long', cost: 400, upkeep: 4, price: 1.1, handle: 3 } },
+    sawmill: { quick: { ...QUICK, cost: 700, upkeep: 12 }, careful: { ...CAREFUL, cost: 700, upkeep: 2 } },
+    kitchen: { quick: { ...QUICK, cost: 1000, upkeep: 16 }, careful: { ...CAREFUL, cost: 1000, upkeep: 4 } },
+    workshop: { quick: { ...QUICK, cost: 1600, upkeep: 22 }, careful: { ...CAREFUL, cost: 1600, upkeep: 6 } },
+    depot: { fast: { name: 'Fast movers', blurb: 'Its movers drive a third faster', cost: 400, upkeep: 8, pace: 1.33 }, big: { name: 'Bigger depot', blurb: 'Houses 7 movers instead of 4', cost: 200, upkeep: 1, movers: 3 } },
+    office: { agent: { name: 'Agent', blurb: 'Brings one more offer to choose from', cost: 500, upkeep: 6, offers: 1 }, terms: { name: 'Better terms', blurb: 'New offers allow one more day', cost: 500, upkeep: 6, days: 1 } },
   };
 
   const CUSTOMERS = {
@@ -52,9 +69,9 @@
     shipFee: 90, collectFee: 60, collectLead: 24, overstay: 8, patience: 48, minShip: 4, maxShip: 60,
     rawResale: 0.5, saleDrop: 0.002, marketRecovery: 0.015,
     offers: 3, offerLife: 60, contractPremium: 1.9, latePerDay: 0.1, giveUpAfter: 120, failPenalty: 0.25, closeEnough: 0.9,
-    spareHours: 18, spareSlots: 4, stageAhead: 30, freeForFactories: 2,
+    spareHours: 18, spareSlots: 4, stageAhead: 30, freeForFactories: 2, factoryPace: 0.85,
     loan: 1000, loanRepay: 1250, loanShare: 0.25, refund: 0.5, logLength: 8,
   };
 
-  root.PortData = { GOODS, RECIPES, BUILDINGS, CUSTOMERS, LEVELS, RULES, W: 24, H: 14, QUAY: 4, ROAD: 13 };
+  root.PortData = { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, LEVELS, RULES, W: 24, H: 14, QUAY: 4, ROAD: 13 };
 })(typeof window === 'undefined' ? globalThis : window);

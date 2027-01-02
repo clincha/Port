@@ -1,8 +1,8 @@
 # Features
 
-What the game does as of v0.5.4. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
+What the game does as of v0.6.0. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
 
-![A busy port](images/v0.5.3/busy-port.png)
+![A busy port](images/v0.6.0/busy-port.png)
 
 ## Goods
 
@@ -20,7 +20,7 @@ These are the usual prices. They change every day, see [the market](#stock-and-t
 
 ## Contracts
 
-![A contract and its steps](images/v0.5.3/contract.png)
+![A contract and its steps](images/v0.6.0/contract.png)
 
 Contracts pay nearly twice the market price for a set amount by a set day. You can hold one at first, and one more for each office you build, up to 4.
 
@@ -33,7 +33,19 @@ Tap a contract to see all its steps: what to build, what to order and by when, a
 - Part of the order: paid for what was sent. Under 90% costs 1 trust.
 - 5 days late: the contract is lost, with a penalty of a quarter of its pay and 2 trust.
 
-Trust brings larger contracts. At 3 trust you can order rice and fish and build a sushi kitchen, and at 6 you can order steel and build a furniture workshop. Losing trust later doesn't lock them again.
+### Will it be ready?
+
+Every offer and contract shows when its goods should be ready, and how long that leaves. The collection form shows the same for the time you pick, and suggests one that leaves a few hours to spare.
+
+The forecast counts what is in the port, what is on order, repeat orders, how fast your factories work, and your other contracts, with the earliest deadline served first. About half the time it is right to within a few hours, and nine times in ten to within a day. Busy movers, a full quay or an order you can't pay for can make things later than it says.
+
+- "Ready by Day 9, 3 days to spare" needs nothing from you.
+- "12 of 30 covered. Order the rest by Day 6" means there is not enough on the way.
+- "Would hold up your 20 sushi" means taking the offer would make another contract late.
+
+### Trust
+
+Trust brings larger contracts. At 3 trust you can order rice and fish and build a sushi kitchen, and at 6 you can order steel and build a furniture workshop. A buying office needs 8. Losing trust later doesn't lock them again.
 
 ### Regular customers
 
@@ -55,7 +67,7 @@ The game slows to 1x when either turns up. You can switch that off under Contrac
 
 ## Movers
 
-![Movers](images/v0.5.3/movers.png)
+![Movers](images/v0.6.0/movers.png)
 
 Movers carry every box between the quay, yards, factories and trucks. Cranes only lift between the ship and the quay, and stop when the quay below them is full.
 
@@ -63,7 +75,7 @@ You start with 3. Each one costs $300, plus $4 a day, and a depot has room for 4
 
 ## Ordering ships
 
-![Ordering cargo](images/v0.5.3/ordering.png)
+![Ordering cargo](images/v0.6.0/ordering.png)
 
 Every order is a ship that needs time at a berth. Choose the cargo, the number of boxes and when it arrives. The outlined block on the timetable is the ship you are about to order. You can also tap the timetable to move it, or press "Next free slot".
 
@@ -77,7 +89,7 @@ Each ship costs $90 on top of its cargo, paid when you order. A ship to collect 
 
 ## Timetable
 
-![Timetable](images/v0.5.3/timetable.png)
+![Timetable](images/v0.6.0/timetable.png)
 
 Blue ships bring cargo, yellow ships collect contracts, and dashed ones are repeat orders that haven't been placed yet. The block is how long the ship should need.
 
@@ -85,11 +97,22 @@ A ship that stays longer costs $8 an hour. Tap its berth, on the map or by name 
 
 ## Stock and the local market
 
-![Stock](images/v0.5.3/stock.png)
+![Stock](images/v0.6.0/stock.png)
 
 The row below the map shows how much of each good is in the port, and beside the lock, how much of it your contracts need. Tap it to open Stock, which also lists what is still missing, what is coming, and every recipe. Factories under Build show their recipe too.
 
-Trucks sell everything ticked, apart from what your contracts need and the number you choose to keep. Prices drift up and down by as much as 40%, a little each day, and the line beside each one shows the last two weeks. Each sale also lowers that price a little, and it recovers over a few days. Selling logs, rice or fish as they are gets back half what you paid.
+Trucks sell everything ticked, apart from what your contracts need. Two numbers for each good set how much you hold:
+
+- Keep is the least you want, on top of what your contracts need. Trucks leave that many.
+- Most is a limit. Factories stop making more once you have that many, and trucks sell anything above it, ticked or not. What your contracts need is never sold.
+
+### Buying office
+
+With a buying office, Keep also orders cargo. When the logs, rice, fish or steel that are here and on the way fall below it, the office orders more, at the next free slot. You can choose the berth it uses. It pays the usual price and ship fee, and tells you if you can't afford an order.
+
+### Prices
+
+Prices drift up and down by as much as 40%, a little each day, and the line beside each one shows the last two weeks. Each sale also lowers that price a little, and it recovers over a few days. Selling logs, rice or fish as they are gets back half what you paid.
 
 Under $500, the bank lends $1,000. A quarter of what you earn goes to paying back $1,250.
 
@@ -104,6 +127,8 @@ Choose "Reserve yards" under Build, pick the goods, then tap the yards to keep f
 | Berth | $1,800 | $10 | Against the quay | Room for one ship and up to 4 cranes |
 | Crane | $700 | $6 | Quay edge, below a berth | Lifts boxes between ship and quay, with room for 3 waiting |
 | Yard | $120 | $1 | Between quay and road | Stores 4 boxes |
+| Timber shed | $800 | $4 | Between quay and road | Stores 32 logs or lumber |
+| Cold store | $1,100 | $16 | Between quay and road | Stores 24 fish or sushi, which last twice as long. Needs 3 trust |
 | Truck bay | $500 | $4 | Beside the road | Sells to the local market |
 | Sawmill | $800 | $8 | Between quay and road | Logs into lumber |
 | Sushi kitchen | $1,400 | $12 | Between quay and road | Rice and fish into sushi |
@@ -111,14 +136,44 @@ Choose "Reserve yards" under Build, pick the goods, then tap the yards to keep f
 | Mover depot | $250 | $1 | Between quay and road | Room for 4 movers |
 | Loading block | $300 | $2 | Directly below a crane | Holds 4 boxes for the next ship out |
 | Office | $700 | $6 | Between quay and road | Lets you hold one more contract. 3 at most |
+| Buying office | $1,500 | $12 | Between quay and road | Orders cargo for you. Needs 8 trust. 1 at most |
 
 Short trips matter, as movers drive to every box. Tap a building to see what it is doing or why it has stopped, to pause a factory, or to remove it for half its price.
 
+"Between quay and road" includes the row beside the road.
+
+![Build](images/v0.6.0/build.png)
+
+## Upgrades
+
+![Choosing an upgrade](images/v0.6.0/upgrade.png)
+
+Most buildings can have one of two upgrades, for good. Tap a building and choose "Upgrade", or pick "Upgrade" under Build and then tap one. A gold corner marks the ones you have upgraded. After upgrading a yard, tap others to give them the same.
+
+| Building | Upgrade | Cost | Per day | What it does |
+| --- | --- | --- | --- | --- |
+| Berth | Second crew | $1,000 | $14 | Its cranes work a third faster |
+| Berth | Mooring deal | $600 | $2 | No overstay fees for the first 12 hours |
+| Crane | Fast hoist | $500 | $8 | Lifts half as fast again |
+| Crane | Wide apron | $300 | $1 | Twice the room on the quay, so it waits less for movers |
+| Yard | Stacked | $90 | $1 | Holds 8 boxes, but movers take longer to reach them |
+| Yard | Chilled | $110 | $2 | Fish and sushi last half as long again |
+| Truck bay | Second truck | $400 | $8 | Serves twice as many movers at once, each twice as fast |
+| Truck bay | Market stall | $400 | $4 | Sells for 10% more, but each sale takes three times as long |
+| Sawmill | Quick | $700 | $12 | Works half as fast again |
+| Sawmill | Careful | $700 | $2 | Makes half as much again from the same goods, but takes half as long again |
+| Sushi kitchen | Quick | $1,000 | $16 | Works half as fast again |
+| Sushi kitchen | Careful | $1,000 | $4 | Makes half as much again from the same goods, but takes half as long again |
+| Workshop | Quick | $1,600 | $22 | Works half as fast again |
+| Workshop | Careful | $1,600 | $6 | Makes half as much again from the same goods, but takes half as long again |
+| Mover depot | Fast movers | $400 | $8 | Its movers drive a third faster |
+| Mover depot | Bigger depot | $200 | $1 | Houses 7 movers instead of 4 |
+| Office | Agent | $500 | $6 | Brings one more offer to choose from |
+| Office | Better terms | $500 | $6 | New offers allow one more day |
+
 ## On a tablet or phone
 
-On touch screens, Build is a tab beside the others, which leaves room for the whole timetable on a tablet.
-
-<img src="images/v0.5.3/phone.png" alt="The game on a phone" width="300">
+<img src="images/v0.6.0/phone.png" alt="The game on a phone" width="300">
 
 On a phone, the map stays at the top and the tabs below it hold everything else. "Zoom in" shows the map close up, and the Build tab zooms in by itself. Drag the map to move around.
 

@@ -10,7 +10,7 @@
 </head>
 <body>
 <header>
-  <h1>Port <small>v0.5.4</small></h1>
+  <h1>Port <small>v0.6.0</small></h1>
   <dl>
     <div><dt>Money</dt><dd id="money"></dd></div>
     <div><dt>Running cost</dt><dd id="upkeep"></dd></div>
@@ -64,8 +64,10 @@
     <section id="movers"></section>
     <section id="stock">
       <h2>Stock and local market</h2>
-      <table><thead><tr><th>Goods</th><th>Have</th><th>Coming</th><th>Price</th><th>Sell</th><th>Keep</th></tr></thead><tbody id="stock-rows"></tbody></table>
+      <table><thead><tr><th>Goods</th><th>Have</th><th>Price</th><th>Sell</th><th>Keep</th><th>Most</th></tr></thead><tbody id="stock-rows"></tbody></table>
       <p>Have counts everything in the port. The number beside the lock is how much of it is reserved for your contracts.</p>
+      <p><b>Keep</b> is the least you want: trucks leave that many, and a buying office orders more. <b>Most</b> is a limit: factories stop there, and trucks sell anything above it, ticked or not.</p>
+      <div id="buyer"></div>
       <div id="recipes"></div>
       <h2>Selling</h2>
       <p>Trucks sell ticked goods, apart from what your contracts need and the number you keep. Prices change every day, and the line shows the last two weeks. Selling a lot at once also lowers the price for a few days.</p>
@@ -73,6 +75,7 @@
     </section>
   </aside>
 </main>
+<dialog id="upgrade" aria-label="Upgrade"></dialog>
 <script src="data.js"></script>
 <script src="sim.js"></script>
 <script src="ui.js"></script>

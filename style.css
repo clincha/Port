@@ -34,7 +34,6 @@ main{flex:1;min-height:0;display:grid;grid-template:auto auto 1fr/minmax(0,1fr) 
 #tabs{grid-area:side;align-self:start;display:flex;background:var(--paper);border-left:1px solid var(--line);border-bottom:1px solid var(--line);z-index:1}
 #tabs button{flex:1;border:0;border-radius:0;background:none;min-height:38px;border-bottom:3px solid transparent}
 #tabs .on{border-color:var(--act)}
-#tabs [data-tab=build]{display:none}
 aside{grid-area:side;margin-top:38px;padding:0 16px 20px;background:var(--paper);border-left:1px solid var(--line);overflow-y:auto}
 aside>section{display:none}
 main[data-tab=contracts] #contracts,main[data-tab=ships] #ships,main[data-tab=movers] #movers,main[data-tab=stock] #stock{display:block}
@@ -136,19 +135,16 @@ td input[type=number]{width:42px;text-align:right;padding:3px 5px}
 input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--act);vertical-align:middle}
 td small{display:block;color:var(--soft)}
 td .held{color:var(--act);white-space:nowrap}
+#tabs button{min-height:44px;padding:3px 4px}
+aside{margin-top:45px}
+#inspector{height:46px}
+#build{display:none;grid-area:side;margin-top:45px;padding:12px 16px;background:var(--paper);border-left:1px solid var(--line);overflow-y:auto}
+main[data-tab=build] #build{display:block}
+main[data-tab=build] aside{display:none}
+#tools{display:grid;grid-template-columns:1fr 1fr}#tools button{max-width:none}
+canvas{max-width:calc((100dvh - 214px - var(--rows,4)*33px)*24/14)}
 @media(pointer:coarse){button,select,input{min-height:44px}input[type=checkbox]{width:24px;height:24px}select,input{font-size:16px}.stepper button{flex-basis:48px}.stepper output{line-height:36px}}
 @media(max-width:1000px){header{gap:12px}dl{gap:14px}main{grid-template-columns:minmax(0,1fr) 340px}}
-@media(pointer:coarse),(max-width:1000px){
-  #tabs [data-tab=build]{display:block}
-  #tabs button{min-height:44px;padding:3px 4px}
-  aside{margin-top:45px}
-  #inspector{height:46px}
-  #build{display:none;grid-area:side;margin-top:45px;padding:12px 16px;background:var(--paper);border-left:1px solid var(--line);overflow-y:auto}
-  main[data-tab=build] #build{display:block}
-  main[data-tab=build] aside{display:none}
-  #tools{display:grid;grid-template-columns:1fr 1fr}#tools button{max-width:none}
-  canvas{max-width:calc((100dvh - 214px - var(--rows,4)*33px)*24/14)}
-}
 @media(max-width:1000px){
   #have{height:46px;padding:4px 0 0;gap:3px}
   #have button{flex:1 1 0;max-width:84px;justify-content:center;flex-wrap:wrap;gap:0 4px;padding:2px 0;line-height:17px;font-size:13px}
@@ -156,6 +152,7 @@ td .held{color:var(--act);white-space:nowrap}
   #have span{flex-basis:100%;justify-content:center;font-size:12px;line-height:15px}
 }
 @media(max-width:760px){
+  .wide{display:none!important}
   header{display:grid;grid-template-columns:1fr auto;gap:5px 12px;padding:6px 10px}
   h1{display:none}
   dl{grid-column:1/-1;justify-content:space-between;gap:8px}
@@ -180,3 +177,7 @@ td .held{color:var(--act);white-space:nowrap}
   aside{margin:0;border:0;padding:0 10px 20px;flex:1}
   #ticks{margin-left:56px}.berth{grid-template-columns:56px 1fr}
 }
+dialog{max-width:min(440px,calc(100vw - 24px));padding:14px 16px;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:var(--ink)}
+dialog::backdrop{background:#22292b80}
+dialog h2{margin:0}
+#buyer select{flex:none;width:auto}

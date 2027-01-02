@@ -1,4 +1,4 @@
-// Usage: node docs/screenshots.js v0.5.3 [path to chromium]. Needs playwright.
+// Usage: node docs/screenshots.js v0.6.0 [path to chromium]. Needs playwright.
 const { mkdirSync } = require('node:fs');
 const { chromium } = require('playwright');
 require('../data.js');
@@ -11,7 +11,7 @@ mkdirSync(out, { recursive: true });
 function busyPort() {
   const g = P.newGame(5), port = g.ports[0];
   while (g.time < 48) P.step(g, 0.05);
-  Object.assign(g, { time: 0, money: 30000, trust: 9, bestTrust: 9, offers: [] });
+  Object.assign(g, { time: 0, money: 30000, trust: 12, bestTrust: 12, offers: [] });
   const add = (type, ...spots) => { for (const [x, y] of spots) { const err = P.build(g, port, type, x, y); if (err) throw Error(`${type} ${x},${y}: ${err}`); } };
   add('berth', [15, QUAY - 2]);
   add('crane', [13, QUAY], [16, QUAY], [18, QUAY]);
@@ -23,6 +23,15 @@ function busyPort() {
   add('workshop', [18, 9]);
   for (let i = 0; i < 4; i++) P.buyMover(g, port);
   add('bay', [15, 12]);
+  add('shed', [20, 6]);
+  add('cold', [20, 9]);
+  add('buyer', [7, 9]);
+  const upgrade = (type, key, n = 1) => P.of(port, type).slice(0, n).forEach(b => { const err = P.upgrade(g, port, b.id, key); if (err) throw Error(err); });
+  upgrade('yard', 'stacked', 6);
+  upgrade('sawmill', 'quick');
+  upgrade('crane', 'wide', 2);
+  Object.assign(P.trade(port, 'log'), { keep: 12 });
+  Object.assign(P.trade(port, 'lumber'), { most: 40 });
   const [one, two] = P.of(port, 'berth');
   const order = (good, qty, arrival, berth, every) => { const err = P.order(g, port, { good, qty, arrival, berth: berth.id, every }); if (err) throw Error(err); };
   order('log', 20, 72, one, 72);
@@ -46,7 +55,7 @@ function busyPort() {
   const browser = await chromium.launch({ executablePath });
   const open = async (options, save) => {
     const context = await browser.newContext({ deviceScaleFactor: 2, ...options });
-    if (save) await context.addInitScript(s => localStorage.setItem('port-5', s), JSON.stringify(save));
+    if (save) await context.addInitScript(s => localStorage.setItem('port-6', s), JSON.stringify(save));
     const tab = await context.newPage();
     tab.on('pageerror', e => { throw e; });
     await tab.goto(page);
@@ -72,7 +81,17 @@ function busyPort() {
   await busy.locator('#movers').screenshot({ path: `${out}movers.png` });
   await busy.click('#tabs [data-tab=stock]');
   await busy.waitForTimeout(400);
-  await busy.locator('#stock').screenshot({ path: `${out}stock.png` });
+  const stock = await busy.locator('#stock').boundingBox(), recipes = await busy.locator('#recipes').boundingBox();
+  await busy.screenshot({ path: `${out}stock.png`, clip: { ...stock, height: recipes.y - stock.y } });
+
+  await busy.click('#tabs [data-tab=build]');
+  await busy.waitForTimeout(400);
+  await busy.locator('#tools').screenshot({ path: `${out}build.png` });
+  await busy.click('[data-tool=upgrade]');
+  const map = await busy.locator('#map').boundingBox();
+  await busy.mouse.click(map.x + map.width * 17 / 24, map.y + map.height * 10 / 14);
+  await busy.waitForTimeout(400);
+  await busy.locator('#upgrade').screenshot({ path: `${out}upgrade.png` });
 
   const phone = await open({ viewport: { width: 412, height: 785 }, isMobile: true, hasTouch: true }, busyPort());
   await phone.click('[data-speed="1"]');
