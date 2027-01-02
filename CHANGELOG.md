@@ -6,6 +6,18 @@ Every release is tagged, and has a container image with the same version: `ghcr.
 
 PC only, with its own saves. It may never be released.
 
+### Stage 2: roads and stations
+
+- Movers only drive on roads, and keep to the left. Drag to lay a road (G), and drag along one to make it one-way (O)
+- Every yard, store, factory and truck bay needs a station (F) facing a road. Yards that touch share their stations
+- Cranes and loading blocks are their own stations, with a road below them. Loading blocks go beside a crane instead of below it
+- Offices and bookers need no road, and a depot needs one beside it
+- A building that isn't connected says why, and is marked on the map
+- Roads and stations refund in full. Movers on a road you remove wait beside the closest one and join it one at a time
+- Boxes further from a station take a little longer to fetch
+- Movers are faster, as they no longer drive straight, and stacked yards take twice as long to reach rather than four times
+- Ship times use the distance by road
+
 ### Stage 1: map and camera
 
 - The map is 96 by 64 squares and fills the window. The town road runs down the left side

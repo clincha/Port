@@ -1,13 +1,11 @@
 (function (root) {
-  const { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, LEVELS, RULES, START, W, H, QUAY, TOWN } = root.PortData;
+  const { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, LEVELS, RULES, START, W, H, QUAY, TOWN } = root.PortData, R = root.PortRoads;
 
-  const VERSION = 'roads-1';
+  const VERSION = 'roads-2';
   const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
   const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
   const width = type => BUILDINGS[type].w || 1;
   const height = type => BUILDINGS[type].h || 1;
-  const middle = b => ({ x: b.x + (width(b.type) - 1) / 2, y: b.y + (height(b.type) - 1) / 2 });
-  const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
   const spec = b => BUILDINGS[b.type];
   const fx = (b, name, none = 1) => UPGRADES[b.type]?.[b.up]?.[name] ?? none;
   const slotsOf = b => spec(b).slots * fx(b, 'slots');
@@ -29,14 +27,29 @@
       ports: [], offers: [], contracts: [], history: [], events: [], customers: {}, nextEvent: RULES.firstEvent, rushNext: true,
       stats: { sales: 0, contracts: 0, goods: 0, shipping: 0, upkeep: 0, built: 0, penalties: 0, refunds: 0, loans: 0, repaid: 0, delivered: 0, onTime: 0, spoiled: 0 },
     };
-    const port = { id: g.nextId++, name: 'Home port', buildings: [], ships: [], standing: [], recent: [], market: {}, movers: [], order: ['ships', 'factories', 'trucks'], passing: null, use: 0, used: [], hour: [0, 0] };
+    const port = { id: g.nextId++, name: 'Home port', buildings: [], ships: [], standing: [], recent: [], market: {}, movers: [], order: ['ships', 'factories', 'trucks'], passing: null, use: 0, used: [], hour: [0, 0],
+      roads: {}, stations: [], rev: 0, nextOff: 1, tick: 0, jam: {} };
     g.ports.push(port);
     for (const [type, x, y] of START.buildings) place(g, port, type, x, y);
+    layOut(g, port, START);
     for (const good of Object.keys(GOODS)) trade(port, good);
     for (let i = 0; i < RULES.startMovers; i++) addMover(g, port);
     openingJob(g, port);
     topUpOffers(g);
     return g;
+  }
+
+  // Lays roads and stations for nothing.
+  function layOut(g, port, { roads = [], stations = [] }) {
+    const { money, stats: { built } } = g;
+    g.money = Infinity;
+    for (const [x0, y0, x1, y1] of roads) {
+      const n = Math.abs(x1 - x0) + Math.abs(y1 - y0);
+      R.buildRoad(g, port, Array.from({ length: n + 1 }, (_, i) => R.square(x0 + Math.sign(x1 - x0) * i, y0 + Math.sign(y1 - y0) * i)));
+    }
+    for (const [x, y, dir, use] of stations) R.buildStation(g, port, x, y, dir, use);
+    g.money = money;
+    g.stats.built = built;
   }
 
   // Stock, a first contract with its ship nearly here, and more logs at sea, so there is work from the first minute.
@@ -76,6 +89,7 @@
   const byId = (port, id) => index(port).ids.get(id);
   const cranesAt = (port, berth) => of(port, 'crane').filter(c => c.x >= berth.x && c.x < berth.x + width('berth'));
   const stagesAt = (port, berth) => of(port, 'stage').filter(c => c.x >= berth.x && c.x < berth.x + width('berth'));
+  const feeds = (port, stage, crane) => Math.abs(stage.x - crane.x) === 1 && berthOf(port, stage) === berthOf(port, crane);
   const berthOf = (port, b) => of(port, 'berth').find(o => b.x >= o.x && b.x < o.x + width('berth'));
   // The contract booker that has a berth to itself, and the berths left for everything else.
   const bookerAt = (port, berth) => of(port, 'booker').find(b => !b.closing && b.berth === berth.id);
@@ -88,7 +102,7 @@
   const ZONES = {
     water: (port, x, y, h) => (x > TOWN && y + h === QUAY) || 'goes on the water against the quay',
     quay: (port, x, y) => (y === QUAY && !!berthOf(port, { x })) || 'goes on the quay edge, below a berth',
-    crane: (port, x, y) => of(port, 'crane').some(c => c.x === x && c.y === y - 1) || 'goes directly below a crane',
+    beside: (port, x, y) => (y === QUAY && of(port, 'crane').some(c => Math.abs(c.x - x) === 1 && berthOf(port, c) === berthOf(port, { x }))) || 'goes on the quay edge, next to a crane',
     land: (port, x, y) => (x > TOWN && y > QUAY) || 'goes on land, clear of the town road',
     town: (port, x, y) => (x === TOWN + 1 && y > QUAY) || 'goes beside the town road',
   };
@@ -102,6 +116,7 @@
     if (ok !== true) return `${name} ${ok}`;
     for (const b of port.buildings)
       if (x < b.x + width(b.type) && b.x < x + w && y < b.y + height(b.type) && b.y < y + h) return 'Something is already here';
+    for (let i = x; i < x + w; i++) for (let j = y; j < y + h; j++) if (R.isRoad(port, R.square(i, j)) || R.stationAt(port, R.square(i, j))) return 'A road or station is in the way';
     if (g.money < cost) return `${name} costs $${cost}`;
     return null;
   }
@@ -112,13 +127,14 @@
     g.money -= BUILDINGS[type].cost;
     g.stats.built += BUILDINGS[type].cost;
     place(g, port, type, x, y);
+    R.changed(port);
     return null;
   }
 
   function demolish(g, port, id) {
     const b = byId(port, id);
     if (!b) return 'Nothing there';
-    if (b.closing) { b.closing = false; return null; }
+    if (b.closing) { b.closing = false; R.changed(port); return null; }
     const { name, required } = spec(b);
     if (required && of(port, b.type).every(o => o === b || o.closing)) return `You need at least one ${name.toLowerCase()}`;
     const booked = berth => port.ships.some(o => o.berth === berth.id) || port.standing.some(o => o.berth === berth.id);
@@ -129,11 +145,12 @@
       if (cranesAt(port, b).length) return 'Remove its cranes first';
     }
     if (b.type === 'crane') {
-      if (of(port, 'stage').some(o => o.x === b.x)) return 'Remove its loading block first';
+      if (of(port, 'stage').some(o => Math.abs(o.x - b.x) === 1 && !of(port, 'crane').some(c => c !== b && !c.closing && feeds(port, o, c)))) return 'Remove its loading block first';
       const berth = berthOf(port, b);
       if (booked(berth) && cranesAt(port, berth).every(o => o === b || o.closing)) return 'Ships booked at this berth need this crane';
     }
     b.closing = true;
+    R.changed(port);
     return null;
   }
 
@@ -149,6 +166,7 @@
     if (err) return err;
     const b = byId(port, id), { cost } = UPGRADES[b.type][key];
     b.up = key;
+    R.changed(port);
     g.money -= cost;
     g.stats.built += cost;
     return null;
@@ -159,7 +177,7 @@
   const moverRoom = port => of(port, 'depot').reduce((n, b) => n + (b.closing ? 0 : moversIn(b)), 0);
   function addMover(g, port) {
     const depots = of(port, 'depot'), home = depots.reduce((a, b) => port.movers.filter(m => m.home === b.id).length < port.movers.filter(m => m.home === a.id).length ? b : a);
-    port.movers.push({ id: g.nextId++, home: home.id, ...middle(home), box: null, task: null, wait: 0 });
+    port.movers.push({ id: g.nextId++, type: 'mover', home: home.id, box: null, task: null, wait: 0, target: null, parked: home.id, held: [], p: 0, off: null, stuck: 0, why: null, by: null, rev: port.rev });
   }
   function buyMover(g, port) {
     if (port.movers.length >= moverRoom(port)) return 'Build another depot to house more movers';
@@ -171,7 +189,7 @@
   }
   function sellMover(g, port) {
     if (port.movers.length < 2) return 'You need at least one mover';
-    const m = port.movers.find(o => !o.task);
+    const spare = port.movers.filter(o => !o.task && !o.box), m = spare.find(o => o.parked) || spare[0];
     if (!m) return 'Every mover is busy. Try again in a moment';
     port.movers = port.movers.filter(o => o !== m);
     g.money += RULES.moverCost * RULES.refund;
@@ -182,20 +200,26 @@
 
   // Stock. Boxes are objects, so each keeps its own age. A taken box already has a mover coming for it.
 
-  const free = b => b.closing ? 0 : slotsOf(b) - b.boxes.length - b.reservedIn;
-  const freeSlots = port => of(port, 'storage').reduce((n, y) => n + free(y), 0);
-  const capacity = port => of(port, 'storage').reduce((n, y) => n + (y.closing ? 0 : slotsOf(y)), 0);
+  // Nothing without a way in from the road counts as space.
+  const usable = (port, b) => !b.closing && !R.trouble(port, b);
+  const free = (port, b) => !usable(port, b) ? 0 : slotsOf(b) - b.boxes.length - b.reservedIn;
+  const freeSlots = port => of(port, 'storage').reduce((n, y) => n + free(port, y), 0);
+  const capacity = port => of(port, 'storage').reduce((n, y) => n + (usable(port, y) ? slotsOf(y) : 0), 0);
   const loose = (b, good) => b.boxes.filter(o => o.good === good && !o.taken && !o.ship);
   const stores = port => of(port, 'storage').concat(of(port, 'stage'));
-  const stock = (port, good) => stores(port).reduce((n, b) => n + loose(b, good).length, 0);
-  const nearest = (from, list) => list.reduce((best, b) => !best || dist(from, middle(b)) < dist(from, middle(best)) ? b : best, null);
+  function stock(port, good) {
+    let n = 0;
+    for (const type of ['storage', 'stage']) for (const b of of(port, type)) for (const o of b.boxes) if (o.good === good && !o.taken && !o.ship) n++;
+    return n;
+  }
+  const cheapest = (list, cost) => { let best = null, least = Infinity; for (const b of list) { const c = cost(b); if (c < least) { best = b; least = c; } } return best; };
   const accepts = (y, good) => spec(y).holds ? spec(y).holds.includes(good) : !y.only || y.only === good;
   // Yards kept for a good, and stores made for it, fill up before the shared ones.
-  function spaceFor(port, at, good) {
-    const open = of(port, 'storage').filter(y => free(y) > 0);
-    return nearest(at, open.filter(y => y.only === good)) || nearest(at, open.filter(y => spec(y).holds?.includes(good))) || nearest(at, open.filter(y => !y.only && !spec(y).holds));
+  function spaceFor(port, good, cost) {
+    const open = of(port, 'storage').filter(y => free(port, y) > 0);
+    return cheapest(open.filter(y => y.only === good), cost) || cheapest(open.filter(y => spec(y).holds?.includes(good)), cost) || cheapest(open.filter(y => !y.only && !spec(y).holds), cost);
   }
-  const roomFor = (port, good) => of(port, 'storage').reduce((n, y) => n + (accepts(y, good) ? free(y) : 0), 0);
+  const roomFor = (port, good) => of(port, 'storage').reduce((n, y) => n + (accepts(y, good) ? free(port, y) : 0), 0);
   function reserve(port, id, good) {
     const yard = byId(port, id);
     if (yard?.type !== 'yard') return 'Only yards can be reserved';
@@ -203,9 +227,9 @@
     return null;
   }
 
-  // Oldest first among the nearest store that has any, so perishables keep moving.
-  function take(port, good, at) {
-    const store = nearest(at, stores(port).filter(b => loose(b, good).length));
+  // Oldest first, from the store that makes the shortest trip, so perishables keep moving.
+  function take(port, good, m, to) {
+    const store = cheapest(stores(port).filter(b => loose(b, good).length), b => R.distance(port, m, b, 'load') + R.between(port, b, to, m.home));
     if (!store) return null;
     const box = loose(store, good).reduce((a, b) => b.born < a.born ? b : a);
     box.taken = true;
@@ -215,7 +239,7 @@
   const onTheWay = (port, good) => port.ships.reduce((n, o) => n + (o.kind === 'in' && o.good === good ? o.left : 0), 0);
   const madeBy = (port, good) => port.buildings.reduce((n, b) => n + (b.output?.[good] || 0) + (b.progress != null ? RECIPES[spec(b).recipe].out[good] || 0 : 0), 0);
   // On the quay or being carried to a yard. A taken quay box is counted with the mover that is coming for it.
-  const held = (port, good) => port.movers.filter(m => m.task && isStorage(m.task.to) && m.task.good === good).length + of(port, 'crane').reduce((n, b) => n + loose(b, good).length, 0);
+  const held = (port, good) => port.movers.filter(m => m.task ? isStorage(m.task.to) && m.task.good === good : m.box?.good === good).length + of(port, 'crane').reduce((n, b) => n + loose(b, good).length, 0);
 
   // Boxes contracts still need, which the trucks must leave alone.
   const saved = (g, port, good) => plans(g, port).reduce((n, p) => n + (p.claims[good] || 0), 0);
@@ -274,16 +298,31 @@
 
   // Ships and the timetable
 
+  // Hours to work a ship: mostly the slowest of the lifting, the driving and the queue at the yards' stations. Traffic is not counted.
   function workHours(port, berth, qty) {
-    const cranes = cranesAt(port, berth).filter(c => !c.closing), yards = of(port, 'storage').filter(y => !y.closing);
-    if (!cranes.length || !yards.length) return Infinity;
-    const reach = cranes.reduce((total, c) => {
-      const near = yards.map(y => dist(c, y)).sort((a, b) => a - b).slice(0, Math.max(1, Math.ceil(qty * yards.length / capacity(port))));
-      return total + near.reduce((a, b) => a + b, 0) / near.length;
-    }, 0) / cranes.length;
-    const carry = (2 * reach / RULES.speed + RULES.handle * 2 + 0.1) / (port.movers.length * 0.95);
+    const { kept } = R.net(port), key = (berth.id * 1e4 + qty) * 1e4 + port.movers.length;
+    let hours = kept.get(key);
+    if (hours === undefined) kept.set(key, hours = countHours(port, berth, qty));
+    return hours;
+  }
+  function countHours(port, berth, qty) {
+    const all = cranesAt(port, berth).filter(c => !c.closing), linked = all.filter(c => usable(port, c)), cranes = linked.length ? linked : all;
+    if (!cranes.length || !of(port, 'storage').some(y => !y.closing)) return Infinity;
+    const trips = cranes.map(c => roundTrips(port, c)), share = Math.max(1, Math.ceil(qty / Math.max(1, capacity(port)) * (trips[0].length || 1)));
+    const reach = trips.reduce((n, t) => n + (t.length ? t.slice(0, share).reduce((a, b) => a + b, 0) / Math.min(share, t.length) : 60), 0) / cranes.length;
+    const stop = RULES.handle + 2 / RULES.speed, stations = Math.max(1, port.stations.filter(s => R.net(port).gates.get(`s${s.id}`).serves.some(id => isStorage(byId(port, id)))).length);
+    const carry = (reach / RULES.speed + stop * 2) / (port.movers.length * 0.95);
     const lifting = cranes.reduce((n, c) => n + fx(c, 'lift'), 0) * fx(berth, 'lift');
-    return 0.5 + qty * Math.max(RULES.lift * 1.05 / lifting, carry * 0.85);
+    return 0.3 + qty * Math.cbrt([RULES.lift * 1.05 / lifting, carry, stop / stations, stop / cranes.length].reduce((n, h) => n + h ** 3, 0));
+  }
+  // Squares there and back from a crane to each yard, shortest first.
+  const tripsKept = new WeakMap();
+  function roundTrips(port, crane) {
+    const n = R.net(port), homes = of(port, 'depot');
+    let kept = tripsKept.get(n);
+    if (!kept) tripsKept.set(n, kept = new Map());
+    if (!kept.has(crane.id)) kept.set(crane.id, of(port, 'storage').map(y => Math.min(...homes.map(h => R.between(port, crane, y, h.id) + R.between(port, y, crane, h.id)))).filter(d => d < Infinity).sort((a, b) => a - b));
+    return kept.get(crane.id);
   }
   const slotFor = (port, berth, qty) => Math.ceil(workHours(port, berth, qty) * 1.25 + 2);
 
@@ -534,6 +573,13 @@
     }
     return [...g.contracts.filter(c => c.port === port.id), ...extra].sort((a, b) => a.due - b.due || a.id - b.id).map(c => planOne(port, c, spare));
   }
+  // Worked out once a step, for the movers.
+  const planned = new WeakMap();
+  function plansNow(g, port) {
+    let found = planned.get(port);
+    if (found?.time !== g.time) planned.set(port, found = { time: g.time, all: plans(g, port) });
+    return found.all;
+  }
   const plan = (g, port, c) => plans(g, port).find(p => p.id === c.id);
   function claim(pile, good, want) {
     const n = Math.min(pile[good], want);
@@ -608,7 +654,7 @@
       }
       return out;
     }
-    const boxes = stores(port).concat(of(port, 'crane')).flatMap(b => b.boxes.filter(o => !o.ship)).concat(port.movers.filter(m => m.box && !m.task.owner && m.task.to.type !== 'bay').map(m => m.box));
+    const boxes = stores(port).concat(of(port, 'crane')).flatMap(b => b.boxes.filter(o => !o.ship)).concat(port.movers.filter(m => m.box && !m.task?.owner && m.task?.to.type !== 'bay').map(m => m.box));
     for (const b of [...boxes].sort((p, q) => p.born - q.born)) add(pool, b.good, 1, b.born);
     const plants = factories(port).filter(b => !b.paused);
     for (const b of factories(port)) {
@@ -737,13 +783,15 @@
   // Jobs for the movers. Each finder returns { from, to, good }, having claimed the box and the space for it.
 
   const end = b => ({ id: b.id, type: b.type });
-  const byDistance = (m, list) => [...list].sort((a, b) => dist(m, middle(a)) - dist(m, middle(b)));
+  const homeOf = (port, m) => byId(port, m.home) || of(port, 'depot')[0];
+  // Places a mover can get to, nearest first by road.
+  const byDistance = (port, m, list, use) => list.map(b => [R.distance(port, m, b, use), b]).filter(([d]) => d < Infinity).sort((a, b) => a[0] - b[0]).map(([, b]) => b);
   const working = (port, kind) => port.ships.filter(o => o.kind === kind && o.state === 'working' && !o.leaving);
 
   function clearQuay(g, port, m) {
-    for (const crane of byDistance(m, of(port, 'crane'))) for (const box of crane.boxes) {
+    for (const crane of byDistance(port, m, of(port, 'crane').filter(c => c.boxes.some(o => !o.taken && !o.ship)), 'load')) for (const box of crane.boxes) {
       if (box.taken || box.ship) continue;
-      const yard = spaceFor(port, middle(crane), box.good);
+      const yard = spaceFor(port, box.good, y => R.between(port, crane, y, m.home));
       if (!yard || (!yard.only && !spec(yard).holds && roomFor(port, null) <= (factories(port).length ? RULES.freeForFactories : 0))) continue;
       box.taken = true;
       yard.reservedIn++;
@@ -753,7 +801,7 @@
   }
 
   function bring(port, ship, m, place) {
-    const got = take(port, ship.good, m);
+    const got = take(port, ship.good, m, place);
     if (!got) return null;
     ship.left--;
     ship.staged++;
@@ -764,7 +812,7 @@
 
   function shipJob(g, port, m) {
     for (const ship of working(port, 'out').sort((a, b) => a.arrival - b.arrival)) {
-      const crane = ship.left && cranesAt(port, byId(port, ship.berth)).filter(c => !c.closing && forShip(c) < slotsOf(c)).sort((a, b) => forShip(a) - forShip(b))[0];
+      const crane = ship.left && cranesAt(port, byId(port, ship.berth)).filter(c => usable(port, c) && forShip(c) < slotsOf(c)).sort((a, b) => forShip(a) - forShip(b))[0];
       const job = crane && bring(port, ship, m, crane);
       if (job) return job;
     }
@@ -774,7 +822,7 @@
   // Fills loading blocks ahead of ships that are nearly here.
   function stageJob(g, port, m) {
     for (const ship of port.ships.filter(o => o.kind === 'out' && o.left && !o.leaving && o.arrival < g.time + RULES.stageAhead).sort((a, b) => a.arrival - b.arrival)) {
-      const stage = nearest(m, stagesAt(port, byId(port, ship.berth)).filter(o => free(o) > 0));
+      const [stage] = byDistance(port, m, stagesAt(port, byId(port, ship.berth)).filter(o => free(port, o) > 0), 'unload');
       const job = stage && of(port, 'storage').some(y => loose(y, ship.good).length) && bring(port, ship, m, stage);
       if (job) return job;
     }
@@ -792,66 +840,97 @@
   }
 
   function truckJob(g, port, m) {
-    const bay = byDistance(m, of(port, 'bay')).find(b => !b.closing && port.movers.filter(o => o.task?.to.id === b.id).length < RULES.bayQueue * fx(b, 'queue'));
+    const bay = byDistance(port, m, of(port, 'bay'), 'unload').find(b => !b.closing && port.movers.filter(o => o.task?.to.id === b.id).length < RULES.bayQueue * fx(b, 'queue'));
     const offered = bay && Object.keys(GOODS).filter(k => (trade(port, k).sell || most(port, k) < Infinity && spareOf(g, port, k) > most(port, k) || of(port, 'storage').some(y => y.closing && loose(y, k).length)) && stock(port, k));
     if (!offered?.length) return null;
-    const claimed = plans(g, port).map(p => p.claims);
+    const claimed = plansNow(g, port).map(p => p.claims);
     const best = offered.filter(k => stock(port, k) > claimed.reduce((n, c) => n + (c[k] || 0), 0) + (trade(port, k).sell ? Math.min(most(port, k), trade(port, k).keep + (GOODS[k].price ? forRecipes(port, k) : 0)) : Math.min(most(port, k), 1e6)))
       .sort((a, b) => price(port, b) - price(port, a))[0];
-    return best ? { from: end(take(port, best, m).store), to: end(bay), good: best } : null;
+    const got = best && take(port, best, m, bay);
+    return got ? { from: end(got.store), to: end(bay), good: best } : null;
   }
 
   function factoryJob(g, port, m) {
-    for (const b of byDistance(m, port.buildings.filter(o => spec(o).recipe))) {
+    for (const b of byDistance(port, m, port.buildings.filter(o => spec(o).recipe), 'load')) {
       const recipe = RECIPES[spec(b).recipe];
-      const out = Object.keys(recipe.out).find(k => b.output[k] > 0), yard = out && spaceFor(port, middle(b), out);
+      const out = Object.keys(recipe.out).find(k => b.output[k] > 0), yard = out && spaceFor(port, out, y => R.between(port, b, y, m.home));
       if (yard) {
         b.output[out]--;
         yard.reservedIn++;
         return { from: end(b), to: end(yard), good: out, born: g.time };
       }
       if (b.paused || b.closing || enough(g, port, b)) continue;
-      const promised = k => GOODS[k].contract ? plans(g, port).reduce((n, p) => n + (p.contract.good === k ? p.held : 0), 0) : 0;
+      const promised = k => GOODS[k].contract ? plansNow(g, port).reduce((n, p) => n + (p.contract.good === k ? p.held : 0), 0) : 0;
       const wanted = Object.entries(recipe.in).map(([k, per]) => [k, ((b.input[k] || 0) + (b.coming[k] || 0)) / per])
         .filter(([k, sets]) => sets < 3 && stock(port, k) > promised(k)).sort((p, q) => p[1] - q[1])[0];
       if (!wanted) continue;
-      const { store } = take(port, wanted[0], m);
+      const got = take(port, wanted[0], m, b);
+      if (!got) continue;
       bump(b.coming, wanted[0]);
-      return { from: end(store), to: end(b), good: wanted[0] };
+      return { from: end(got.store), to: end(b), good: wanted[0] };
     }
     return null;
   }
 
   const FINDERS = { ships: shipJob, factories: factoryJob, trucks: truckJob, stages: stageJob };
 
-  function move(m, target, dt, pace) {
-    let left = RULES.speed * pace * dt;
-    for (const a of ['y', 'x']) {
-      const d = target[a] - m[a], step = Math.min(Math.abs(d), left);
-      m[a] = step === Math.abs(d) ? target[a] : m[a] + Math.sign(d) * step;
-      left -= step;
-    }
-    return m.x === target.x && m.y === target.y;
+  // Gives back whatever a job had claimed. A box already picked up stays with its mover.
+  function cancel(port, m) {
+    const { from, to, good, owner } = m.task, src = from && byId(port, from.id), place = byId(port, to.id), ship = port.ships.find(o => o.id === owner);
+    if (!m.box && src?.boxes) delete src.boxes.find(o => o.taken && o.good === good).taken;
+    else if (!m.box && src) bump(src.output, good);
+    if (place?.boxes) place.reservedIn--;
+    else if (place?.coming) place.coming[good]--;
+    if (ship) { ship.left++; ship.staged--; }
+    m.task = m.target = null;
+    m.wait = 0;
   }
 
-  // Once one mover finds nothing of a kind to do, the others skip looking until the next step.
-  function stepMover(g, port, m, dt, idle) {
-    const home = byId(port, m.home) || of(port, 'depot')[0], pace = fx(home, 'pace');
-    if (!m.task) {
-      for (const kind of [...port.order, 'stages']) if (!idle.has(kind) && !(m.task = FINDERS[kind](g, port, m))) idle.add(kind); else if (m.task) break;
-      m.wait = 0;
-      if (!m.task) return void move(m, middle(home), dt, pace);
-    }
-    const place = byId(port, (m.box ? m.task.to : m.task.from).id);
-    if (!move(m, middle(place), dt, pace)) return;
-    m.wait += dt;
-    if (m.wait < (place.type === 'bay' ? RULES.bayTime : RULES.handle) * fx(place, 'handle')) return;
+  // After the network changes, movers look again at where they are going, and give up jobs they can't finish.
+  function recheck(port, m) {
+    m.rev = port.rev;
+    const place = m.task && byId(port, (m.box ? m.task.to : m.task.from).id);
+    if (R.docked(m) && place && R.net(port).serving.get(place.id)?.some(o => o.id === m.target)) return;
+    m.target = null;
     m.wait = 0;
+    if (!m.task) return;
+    const to = byId(port, m.task.to.id);
+    if (!((m.box ? R.distance(port, m, to, 'unload') : R.distance(port, m, place, 'load') + R.between(port, place, to, m.home)) < Infinity)) cancel(port, m);
+  }
+
+  function findWork(g, port, m, idle) {
+    if (m.box) {
+      const yard = spaceFor(port, m.box.good, y => R.distance(port, m, y, 'unload'));
+      if (yard) { yard.reservedIn++; m.task = { from: null, to: end(yard), good: m.box.good }; }
+    } else for (const kind of [...port.order, 'stages']) {
+      const key = kind + m.home;
+      if (idle.has(key)) continue;
+      if (m.task = FINDERS[kind](g, port, m)) break;
+      idle.add(key);
+    }
+    if (m.task) { m.target = null; m.wait = 0; }
+  }
+
+  // Once one mover finds nothing of a kind to do, the others from its depot skip looking until the next step.
+  function stepMover(g, port, m, dt, idle) {
+    if (!byId(port, m.home) || byId(port, m.home).closing) m.home = (of(port, 'depot').find(b => !b.closing && port.movers.filter(o => o.home === b.id).length < moversIn(b)) || of(port, 'depot').find(b => !b.closing)).id;
+    if (m.rev !== port.rev) recheck(port, m);
+    if (!m.task) findWork(g, port, m, idle);
+    if (!m.task && m.parked === m.home) return void (m.target = null);
+    const place = byId(port, m.task ? (m.box ? m.task.to : m.task.from).id : m.home);
+    m.target ??= R.pick(port, m, place, m.box ? 'unload' : 'load');
+    if (!m.task || !R.docked(m)) return;
+    m.wait += dt;
+    const reaching = R.depth(R.net(port).gates.get(m.target), place) * RULES.reach;
+    if (m.wait < (place.type === 'bay' ? RULES.bayTime : RULES.handle + reaching) * fx(place, 'handle') - 1e-9) return;
+    m.wait = 0;
+    m.target = null;
     if (m.box) putDown(g, port, place, m);
     else if (place.boxes) {
       const [box] = place.boxes.splice(place.boxes.findIndex(o => o.taken && o.good === m.task.good), 1);
       m.box = { good: box.good, born: box.born };
     } else m.box = { good: m.task.good, born: m.task.born };
+    stepMover(g, port, m, 0, idle);
   }
 
   function putDown(g, port, place, m) {
@@ -869,11 +948,11 @@
     }
   }
 
-  // A crane lifts one box at a time, from its own stretch of quay or the loading block below it.
+  // A crane lifts one box at a time, from its own stretch of quay or a loading block beside it.
   function stepCrane(g, port, crane, dt) {
     const berth = berthOf(port, crane), ship = working(port, 'in').concat(working(port, 'out')).find(o => o.berth === berth?.id);
-    const stage = of(port, 'stage').find(o => o.x === crane.x), ready = b => b?.boxes.findIndex(o => o.ship === ship.id) ?? -1;
-    const from = ship?.kind === 'out' && [stage, crane].find(b => ready(b) >= 0);
+    const stages = of(port, 'stage').filter(o => feeds(port, o, crane)), ready = b => b?.boxes.findIndex(o => o.ship === ship.id) ?? -1;
+    const from = ship?.kind === 'out' && [...stages, crane].find(b => ready(b) >= 0);
     const others = ship && cranesAt(port, berth).filter(c => c !== crane && c.work > 0).length;
     const can = ship && !crane.closing && (ship.kind === 'in' ? ship.left > others && crane.boxes.filter(o => !o.ship).length < slotsOf(crane) : from);
     if (!can) { crane.work = 0; return; }
@@ -976,6 +1055,7 @@
         if (b.type === 'crane') stepCrane(g, port, b, dt);
       }
       for (const m of port.movers) stepMover(g, port, m, dt, idle);
+      R.move(port, dt, m => fx(homeOf(port, m), 'pace'));
       const working = port.movers.filter(m => m.task).length / port.movers.length;
       port.use += (working - port.use) * dt / 12;
       const [total, steps] = port.hour || [0, 0];
@@ -984,17 +1064,21 @@
         port.used = [...port.used || [], Math.round(port.hour[0] / port.hour[1] * 100)].slice(-RULES.useHours);
         port.hour = [0, 0];
       }
-      const closing = port.buildings.filter(b => b.closing), busy = new Set(closing.length ? port.movers.flatMap(m => m.task ? [m.task.from.id, m.task.to.id] : []) : []);
+      const closing = port.buildings.filter(b => b.closing), busy = new Set(closing.length ? port.movers.flatMap(m => m.task ? [m.task.from?.id, m.task.to.id] : []) : []);
       const gone = closing.filter(b => !busy.has(b.id) && !b.boxes?.length && !b.reservedIn && !(b.output && (sum(b.output) || b.progress != null)));
       if (!gone.length) continue;
       for (const b of gone) { const back = spec(b).cost * RULES.refund; g.money += back; g.stats.refunds += back; }
       port.buildings = port.buildings.filter(b => !gone.includes(b));
+      R.changed(port);
+      R.tidy(g, port);
     }
   }
 
   // Why something is not moving, in words.
   function status(g, port, b) {
     if (b.closing) return 'Being removed';
+    const wrong = R.trouble(port, b);
+    if (wrong) return `Not connected: ${wrong}`;
     if (spec(b).recipe) {
       const recipe = RECIPES[spec(b).recipe];
       if (b.paused) return 'Paused';
@@ -1012,7 +1096,7 @@
     if (ship.state === 'sailing') return 'On its way';
     if (ship.state === 'waiting') return 'Waiting for its berth';
     if (cranesAt(port, byId(port, ship.berth)).some(c => c.work > 0)) return ship.kind === 'in' ? 'Unloading' : 'Loading';
-    if (ship.kind === 'in') return spaceFor(port, { x: 0, y: 0 }, ship.good) ? 'Waiting for movers' : 'Stopped: yard is full';
+    if (ship.kind === 'in') return roomFor(port, ship.good) > 0 ? 'Waiting for movers' : 'Stopped: yard is full';
     return ship.staged || stock(port, ship.good) ? 'Waiting for movers' : `Waiting for ${GOODS[ship.good].name}`;
   }
 
@@ -1021,7 +1105,7 @@
   root.PortSim = {
     newGame, load, step, build, canPlace, demolish, order, checkOrder, orderCost, cancelStanding, borrow,
     acceptContract, bookCollection, sendAway, checkCollection, plan, plans, contractSlots, reserve, roomFor, makes, costToMake, timetable, clash, nextFree, slotFor, workHours,
-    trade, price, buyPrice, buyMover, sellMover, moverRoom, prefer, passingSlot, takePassing, standingOf, levelOf, slotsUsed, saved, tally, forecast, dueOf, upgrade, upgradeError, setBooker, bookerAt, bookerFor, openBerths, slotsOf, moversIn, isStorage, makers, stock, held, madeBy, onTheWay, capacity, freeSlots, dailyCost, status, shipStatus, unlocked,
+    layOut, trade, price, buyPrice, buyMover, sellMover, moverRoom, prefer, passingSlot, takePassing, standingOf, levelOf, slotsUsed, saved, tally, forecast, dueOf, upgrade, upgradeError, setBooker, bookerAt, bookerFor, openBerths, slotsOf, moversIn, isStorage, makers, stock, held, madeBy, onTheWay, capacity, freeSlots, dailyCost, status, shipStatus, unlocked,
     of, byId, cranesAt, factories, width, height, sum,
   };
 })(typeof window === 'undefined' ? globalThis : window);
