@@ -28,7 +28,7 @@
       ports: [], offers: [], contracts: [], history: [], events: [], customers: {}, nextEvent: RULES.firstEvent, rushNext: true,
       stats: { sales: 0, contracts: 0, goods: 0, shipping: 0, upkeep: 0, built: 0, penalties: 0, refunds: 0, loans: 0, repaid: 0, delivered: 0, onTime: 0, spoiled: 0 },
     };
-    const port = { id: g.nextId++, name: 'Home port', buildings: [], ships: [], standing: [], recent: [], market: {}, movers: [], order: ['ships', 'factories', 'trucks'], passing: null, use: 0 };
+    const port = { id: g.nextId++, name: 'Home port', buildings: [], ships: [], standing: [], recent: [], market: {}, movers: [], order: ['ships', 'factories', 'trucks'], passing: null, use: 0, used: [], hour: [0, 0] };
     g.ports.push(port);
     place(g, port, 'berth', 10, QUAY - 2);
     place(g, port, 'crane', 11, QUAY);
@@ -923,7 +923,14 @@
         if (b.type === 'crane') stepCrane(g, port, b, dt);
       }
       for (const m of port.movers) stepMover(g, port, m, dt, idle);
-      port.use += (port.movers.filter(m => m.task).length / port.movers.length - port.use) * dt / 12;
+      const working = port.movers.filter(m => m.task).length / port.movers.length;
+      port.use += (working - port.use) * dt / 12;
+      const [total, steps] = port.hour || [0, 0];
+      port.hour = [total + working, steps + 1];
+      if (Math.floor(g.time) > hour) {
+        port.used = [...port.used || [], Math.round(port.hour[0] / port.hour[1] * 100)].slice(-RULES.useHours);
+        port.hour = [0, 0];
+      }
       const closing = port.buildings.filter(b => b.closing), busy = new Set(closing.length ? port.movers.flatMap(m => m.task ? [m.task.from.id, m.task.to.id] : []) : []);
       const gone = closing.filter(b => !busy.has(b.id) && !b.boxes?.length && !b.reservedIn && !(b.output && (sum(b.output) || b.progress != null)));
       if (!gone.length) continue;

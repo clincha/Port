@@ -36,7 +36,7 @@
 
   let s, port, speed = 0, tool = null, chosen = null, hover = null, notice = null, carry = 0, last = 0, painted = 0, pressing = 0, close = false, sure = { id: null, until: 0 };
   let seen = new Map(), leaving = [];
-  let keepFor = 'log', upKey = null;
+  let keepFor = 'log', upKey = null, peek = null;
   let draft = { good: 'log', qty: 16, arrival: 0, berth: null, every: 0, auto: true, contract: null };
 
   const berths = () => [...P.of(port, 'berth')].sort((a, b) => a.x - b.x);
@@ -343,14 +343,27 @@
     });
   }
 
+  // Busyness for each past hour, newest at the right. `peek` is the hour being pointed at.
+  function busyChart() {
+    const used = port.used || [], n = RULES.useHours, x = i => (n - used.length + i) / (n - 1) * 100, now = Math.floor(s.time), hourOf = i => now - used.length + i;
+    if (used.length < 6) return '<p class="soft">A graph of the last 5 days appears here as you play.</p>';
+    const at = peek == null ? -1 : peek - hourOf(0), on = at >= 0 && at < used.length, days = [];
+    for (let i = 0; i < n; i++) if ((now - n + i) % 24 === 0 && now - n + i >= 0) days.push(`<span style="left:${(i / (n - 1) * 100).toFixed(1)}%">Day ${(now - n + i) / 24 + 1}</span>`);
+    const line = used.map((v, i) => `${x(i).toFixed(2)},${100 - v}`).join(' ');
+    return `<div class="busy"><div class="soft">${on ? `${when(hourOf(at))}: busy ${used[at]}% of the hour` : 'Each hour, last 5 days'}</div>
+      <div class="plot" data-plot><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="How busy your movers were each hour over the last 5 days"><path class="mid" d="M0 0H100M0 50H100M0 100H100"/><polygon points="${x(0).toFixed(2)},100 ${line} 100,100"/><polyline points="${line}"/>${on ? `<path class="peek" d="M${x(at).toFixed(2)} 0V100"/>` : ''}</svg><em style="top:-7px">100%</em><em style="top:calc(50% - 7px)">50%</em></div>
+      <div class="days">${days.join('')}</div></div>`;
+  }
+
   function drawMovers() {
     const n = port.movers.length, room = P.moverRoom(port), busy = Math.round(port.use * 100), quay = P.of(port, 'crane').reduce((t, c) => t + c.boxes.filter(o => !o.ship).length, 0);
+    const fill = Math.min(room - n, Math.floor(s.money / RULES.moverCost));
     put($('movers'), `<h2>Movers</h2><p>Movers carry every box between the quay, yards, factories and trucks. Cranes only lift between ship and quay.</p>
       <div class="line stat"><span>You have</span><b>${n}, with room for ${room}</b></div>
       <div class="line stat"><span>Busy lately</span><b class="${busy > 85 ? 'bad' : ''}">${busy}% of the time</b></div>
-      <div class="bar"><i></i><i style="width:${busy}%"></i></div>
+      ${busyChart()}
       <div class="line stat"><span>Waiting on the quay</span><b>${plural(quay, 'box').replace('boxs', 'boxes')}</b></div>
-      <div class="actions"><button class="primary" data-hire ${n >= room || s.money < RULES.moverCost ? 'disabled' : ''}>Buy a mover for ${cash(RULES.moverCost)}</button><button data-sack ${n < 2 ? 'disabled' : ''}>${sure.id === 'mover' && performance.now() < sure.until ? 'Sure?' : `Sell for ${cash(RULES.moverCost * RULES.refund)}`}</button></div>
+      <div class="actions"><button class="primary" data-hire ${n >= room || s.money < RULES.moverCost ? 'disabled' : ''}>Buy 1 for ${cash(RULES.moverCost)}</button>${fill > 1 ? `<button data-hire="${fill}">${fill < room - n ? 'Buy' : 'Fill:'} ${fill} for ${cash(fill * RULES.moverCost)}</button>` : ''}<button data-sack ${n < 2 ? 'disabled' : ''}>${sure.id === 'mover' && performance.now() < sure.until ? 'Sure?' : `Sell 1 for ${cash(RULES.moverCost * RULES.refund)}`}</button></div>
       <p class="soft">Each costs ${cash(RULES.moverUpkeep)} a day to run.</p>
       ${n >= room ? `<div class="card slotcard line"><span>No room for more<br><span class="soft">A depot holds ${BUILDINGS.depot.movers} and costs ${cash(BUILDINGS.depot.cost)}</span></span><button data-build="depot">Build</button></div>` : ''}
       <h2>What they do first</h2><ol class="order">${port.order.map((k, i) => `<li><b>${i + 1}</b><span>${WORK[k][0]}<br><span class="soft">${WORK[k][1]}</span></span>${i ? `<button data-prefer="${k}">Put first</button>` : ''}</li>`).join('')}</ol>
@@ -641,7 +654,7 @@
     order: (v, d) => startOrder(v, +d.need, +d.by, +d.for),
     collect: v => openCollection(v),
     passing: () => { const o = port.passing; attempt(P.takePassing(s, port), o && `Bought ${some(o.qty, o.good)} from the passing ship.`); },
-    hire: () => attempt(P.buyMover(s, port)),
+    hire: v => { for (let i = 0; i < (+v || 1) && attempt(P.buyMover(s, port)); i++); },
     sack: () => { if (confirmed('mover')) attempt(P.sellMover(s, port)); },
     prefer: v => { P.prefer(port, v); save(); },
     again: (v, d) => { openOrder(v, +d.n); attempt(P.order(s, port, { ...draft, auto: undefined }), `${cap(some(+d.n, v))} ordered, due ${when(draft.arrival)}.`); draft.auto = true; },
@@ -702,6 +715,15 @@
   });
   $('slow').addEventListener('change', () => { try { localStorage.setItem(SLOW, $('slow').checked ? 1 : 0); } catch {} });
   try { $('slow').checked = localStorage.getItem(SLOW) !== '0'; } catch {}
+  const point = e => {
+    const plot = e.target.closest('[data-plot]'), was = peek;
+    if (plot && e.type !== 'pointerleave') {
+      const r = plot.getBoundingClientRect();
+      peek = Math.floor(s.time) - RULES.useHours + Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (RULES.useHours - 1));
+    } else if (e.pointerType === 'mouse' || e.type === 'pointerdown') peek = null;
+    if (peek !== was) { pressing = 0; drawMovers(); }
+  };
+  for (const type of ['pointermove', 'pointerdown', 'pointerleave']) $('movers').addEventListener(type, point);
   $('buyer').addEventListener('change', e => { e.target.blur(); port.buyerBerth = +e.target.value || null; painted = pressing = 0; save(); });
   $('restart').addEventListener('click', () => {
     if (!confirmed('restart')) return;

@@ -542,3 +542,12 @@ test('a v0.5 game carries on', () => {
   assert.equal(now.v, 6);
   run(now, 24 * 10, planner);
 });
+
+test('busyness is kept for each of the last 120 hours', () => {
+  const g = P.newGame(46), port = g.ports[0];
+  delete port.used;
+  delete port.hour;
+  run(g, 24 * 7, planner);
+  assert.equal(port.used.length, 120);
+  assert.ok(port.used.every(n => n >= 0 && n <= 100) && port.used.some(n => n > 0));
+});

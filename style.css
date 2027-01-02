@@ -102,6 +102,17 @@ canvas{display:block;width:100%;max-width:calc((100dvh - 292px - var(--rows,3)*3
 .spark .mid{stroke:var(--line);stroke-width:1}
 #tabs button{position:relative}
 #tabs .new::after{content:'';position:absolute;top:5px;right:6px;width:8px;height:8px;border-radius:50%;background:#c77f1a}
+.busy{margin:6px 0 10px}
+.plot{position:relative;margin-left:38px;height:96px;margin-top:10px;touch-action:pan-y;cursor:crosshair}
+.plot svg{display:block;width:100%;height:100%;overflow:visible;fill:none}
+.plot svg *{vector-effect:non-scaling-stroke;stroke-width:1}
+.plot .mid{stroke:var(--line)}
+.plot .peek{stroke:var(--ink)}
+.plot polygon{fill:var(--act);opacity:.14}
+.plot polyline{stroke:var(--act);stroke-width:2;stroke-linejoin:round}
+.plot em{position:absolute;right:calc(100% + 6px);font-style:normal;font-size:12px;line-height:14px;color:var(--soft);pointer-events:none}
+.days{position:relative;margin-left:38px;height:18px;overflow:hidden;font-size:12px;color:var(--soft)}
+.days span{position:absolute;padding-left:3px;border-left:1px solid var(--line);white-space:nowrap}
 .bar{position:relative;height:6px;background:var(--land);margin:8px 0}
 .bar i{position:absolute;inset:0 auto 0 0;background:#9dbcc3}
 .bar i+i{background:var(--act)}
@@ -181,3 +192,4 @@ dialog{max-width:min(440px,calc(100vw - 24px));padding:14px 16px;border:1px soli
 dialog::backdrop{background:#22292b80}
 dialog h2{margin:0}
 #buyer select{flex:none;width:auto}
+#movers .actions{flex-wrap:wrap}#movers .actions button{flex:1 0 auto}
