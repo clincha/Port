@@ -1,8 +1,8 @@
 {
-  const P = window.PortSim, { GOODS, RECIPES, BUILDINGS, UPGRADES, LEVELS, RULES, W, H, QUAY, ROAD } = window.PortData, $ = id => document.getElementById(id);
-  const T = 40, HOURS_PER_SECOND = 0.2, DT = 0.05, SAVE = 'port-7', OLD = ['port-6', 'port-5'], SLOW = 'port-slow';
+  const P = window.PortSim, { GOODS, RECIPES, BUILDINGS, UPGRADES, LEVELS, RULES, W, H, QUAY, TOWN } = window.PortData, $ = id => document.getElementById(id);
+  const T = 40, HOURS_PER_SECOND = 0.2, DT = 0.05, SAVE = 'port-roads', SLOW = 'port-slow', EDGE = 'port-edge';
   const BACK = 12, AHEAD = 156, VIEW = BACK + AHEAD;
-  const canvas = $('map'), g = canvas.getContext('2d'), main = document.querySelector('main');
+  const canvas = $('map'), g = canvas.getContext('2d'), mini = $('mini'), m = mini.getContext('2d'), panel = $('panel');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // 24 by 24 drawings. A good without one gets a plain box in its colour.
@@ -34,7 +34,7 @@
   const sums = o => Object.entries(o).map(([k, n]) => `${n}${icon(k)}`).join(' + ');
   const recipeIcons = (r, gain = 1) => `<span class="recipe">${sums(r.in)} = ${sums(Object.fromEntries(Object.entries(r.out).map(([k, n]) => [k, n * gain])))}</span>`;
 
-  let s, port, speed = 0, tool = null, chosen = null, hover = null, notice = null, carry = 0, last = 0, painted = 0, pressing = 0, close = false, sure = { id: null, until: 0 };
+  let s, port, speed = 0, tool = null, chosen = null, hover = null, notice = null, carry = 0, last = 0, painted = 0, pressing = 0, tab = 'contracts', sure = { id: null, until: 0 };
   let seen = new Map(), leaving = [];
   let keepFor = 'log', upKey = null, peek = null;
   let draft = { good: 'log', qty: 16, arrival: 0, berth: null, every: 0, auto: true, contract: null };
@@ -58,22 +58,11 @@
     for (const b of $('speeds').children) b.classList.toggle('on', +b.dataset.speed === n);
   }
   function setTab(name) {
-    main.dataset.tab = name;
-    zoom();
+    tab = name;
+    panel.dataset.tab = name || '';
+    panel.hidden = !name;
     for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === name);
     if (name !== 'build') setTool(null);
-  }
-  // Phones see the whole port, or close up enough to tap one square.
-  function zoom(toggle) {
-    if (toggle) close = !close;
-    const near = close || main.dataset.tab === 'build', view = canvas.parentElement, was = main.classList.contains('near');
-    main.classList.toggle('near', near);
-    $('zoom').textContent = close ? 'Whole port' : 'Zoom in';
-    $('zoom').hidden = main.dataset.tab === 'build';
-    if (!near || was) return;
-    const middle = port.buildings.reduce((n, b) => n + b.x + P.width(b.type) / 2, 0) / port.buildings.length;
-    view.scrollLeft = middle / W * view.scrollWidth - view.clientWidth / 2;
-    view.scrollTop = view.scrollHeight * 0.28;
   }
   function setTool(type) {
     tool = tool === type ? null : type;
@@ -87,11 +76,11 @@
 
   function hint() {
     if (notice && performance.now() < notice.until) return [notice.text, notice.bad];
-    if (tool === 'reserve') return [`Tap yards to keep them for ${keepFor ? GOODS[keepFor].name : 'anything'}.`];
-    if (tool === 'upgrade') return [upKey ? `Tap yards to make them ${UPGRADES.yard[upKey].name.toLowerCase()}, ${cash(UPGRADES.yard[upKey].cost)} each.` : 'Tap a building to upgrade it.'];
-    if (tool) return [`${BUILDINGS[tool].name}: ${BUILDINGS[tool].zone === 'crane' ? 'tap directly below a crane' : 'tap the map to place it'}. ${BUILDINGS[tool].recipe ? 'Keep it near the yards it uses.' : ''}`];
+    if (tool === 'reserve') return [`Click yards to keep them for ${keepFor ? GOODS[keepFor].name : 'anything'}.`];
+    if (tool === 'upgrade') return [upKey ? `Click yards to make them ${UPGRADES.yard[upKey].name.toLowerCase()}, ${cash(UPGRADES.yard[upKey].cost)} each.` : 'Click a building to upgrade it.'];
+    if (tool) return [`${BUILDINGS[tool].name}: ${BUILDINGS[tool].zone === 'crane' ? 'click directly below a crane' : 'click the map to place it'}. ${BUILDINGS[tool].recipe ? 'Keep it near the yards it uses.' : ''}`];
     for (const o of port.ships) if (o.state === 'working' && s.time > o.arrival + o.slot)
-      return [`${cap(GOODS[o.good].name)} ship overstaying at ${berthName(o.berth)} for ${cash(RULES.overstay)} an hour: ${P.shipStatus(s, port, o).toLowerCase()}. Tap the berth to send it away.`, true];
+      return [`${cap(GOODS[o.good].name)} ship overstaying at ${berthName(o.berth)} for ${cash(RULES.overstay)} an hour: ${P.shipStatus(s, port, o).toLowerCase()}. Click the berth to send it away.`, true];
     if (s.money < 0) return ['You are in debt. Sell stock, finish a contract, or borrow from the bank under Stock.', true];
     if (!P.factories(port).length) return ['Start by building a sawmill. It turns each box of logs into 2 of lumber.'];
     const [c] = s.contracts;
@@ -320,7 +309,6 @@
 
   function drawBerths() {
     const list = berths(), rows = $('rows');
-    main.style.setProperty('--rows', Math.max(4, list.length));
     const key = list.map(b => b.id + (P.bookerAt(port, b)?.good || '')).join();
     if (rows.dataset.key !== key) {
       rows.dataset.key = key;
@@ -337,7 +325,7 @@
         const o = ship || order, late = ship && s.time > end;
         return block(start, late ? s.time : end, `${ship ? ship.kind : 'later'} ${late ? 'late' : ''}`, `${icon(o.good)} ${o.qty}`);
       });
-      if (main.dataset.tab === 'ships' && draft.berth === b.id) {
+      if (tab === 'ships' && draft.berth === b.id) {
         const slot = P.slotFor(port, b, amount());
         for (let t = draft.arrival, n = 0; n < (draft.every ? 7 : 1) && t < s.time + AHEAD; t += draft.every, n++)
           blocks.push(block(t, t + slot, `ghost ${P.clash(port, b, t, slot) ? 'clash' : ''}`, icon(collecting()?.good || draft.good)));
@@ -430,14 +418,14 @@
     if (tool === 'upgrade') return put($('inspector'), `<span>${upKey ? UPGRADES.yard[upKey].blurb : 'Each building can have one upgrade, for good'}.</span><button data-drop>Done</button>`);
     if (tool) return put($('inspector'), `<span><b>${BUILDINGS[tool].name}</b>: ${BUILDINGS[tool].recipe ? recipeIcons(RECIPES[BUILDINGS[tool].recipe]) : BUILDINGS[tool].blurb}. ${cash(BUILDINGS[tool].cost)} to build, ${cash(BUILDINGS[tool].upkeep)} a day.</span><button data-drop>Done</button>`);
     const b = P.byId(port, chosen);
-    if (!b) return put($('inspector'), `<span class="soft">Tap a building to see what it is doing. ${LOCK} is reserved for contracts.</span>`);
+    if (!b) return put($('inspector'), '');
     const spec = BUILDINGS[b.type], recipe = RECIPES[spec.recipe];
     const inside = o => Object.entries(o).filter(([, n]) => n).map(([k, n]) => some(n, k)).join(', ');
     const berth = b.type === 'berth' && berthDetail(b);
     const up = UPGRADES[b.type]?.[b.up], text = b.boxes ? contents(b.boxes) + (b.closing ? '. Being removed' : '') : recipe ? `${recipeIcons(recipe, up?.yield)}. ${P.status(s, port, b)}. ${inside(b.input) ? `Holds ${inside(b.input)}. ` : ''}${inside(b.output) ? `${inside(b.output)} to go out. ` : ''}` : berth ? berth.text : P.status(s, port, b) || spec.blurb;
     if (b.type === 'booker' && !b.closing) return drawBooker(b);
     const asking = sure.id === b.id && performance.now() < sure.until;
-    put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>${up ? ` (${up.name.toLowerCase()})` : ''}${text ? ': ' + text : ''}</span>${b.type === 'yard' ? `<span class="wide">Keep for</span>${choices(b.only, 'keep-yard')}` : ''}${UPGRADES[b.type] && !up && !b.closing ? '<button data-improve>Upgrade</button>' : ''}${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}${berth?.button || ''}${berth?.button ? '' : `<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`}`);
+    put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>${up ? ` (${up.name.toLowerCase()})` : ''}${text ? ': ' + text : ''}</span>${b.type === 'yard' ? `<span>Keep for</span>${choices(b.only, 'keep-yard')}` : ''}${UPGRADES[b.type] && !up && !b.closing ? '<button data-improve>Upgrade</button>' : ''}${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}${berth?.button || ''}${berth?.button ? '' : `<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`}`);
   }
 
   function drawBooker(b) {
@@ -454,7 +442,7 @@
   function askUpgrade(id) {
     const b = P.byId(port, id), options = UPGRADES[b.type];
     $('upgrade').dataset.id = id;
-    $('upgrade').innerHTML = `<h2>Upgrade this ${BUILDINGS[b.type].name.toLowerCase()}</h2><p class="soft">It can have one of these, for good.</p>${Object.entries(options).map(([k, o]) => `<div class="card line"><span><b>${o.name}</b><br>${o.blurb}<br><span class="soft">${cash(o.cost)}, then ${cash(o.upkeep)} more a day</span></span><button class="primary" data-pick="${k}" ${s.money < o.cost ? 'disabled' : ''}>${s.money < o.cost ? 'Too dear' : 'Choose'}</button></div>`).join('')}${b.type === 'yard' ? '<p class="soft">After choosing, tap other yards to give them the same.</p>' : ''}<button data-shut>Cancel</button>`;
+    $('upgrade').innerHTML = `<h2>Upgrade this ${BUILDINGS[b.type].name.toLowerCase()}</h2><p class="soft">It can have one of these, for good.</p>${Object.entries(options).map(([k, o]) => `<div class="card line"><span><b>${o.name}</b><br>${o.blurb}<br><span class="soft">${cash(o.cost)}, then ${cash(o.upkeep)} more a day</span></span><button class="primary" data-pick="${k}" ${s.money < o.cost ? 'disabled' : ''}>${s.money < o.cost ? 'Too dear' : 'Choose'}</button></div>`).join('')}${b.type === 'yard' ? '<p class="soft">After choosing, click other yards to give them the same.</p>' : ''}<button data-shut>Cancel</button>`;
     $('upgrade').showModal();
   }
 
@@ -474,22 +462,62 @@
     drawInspector();
     drawForm();
     drawBerths();
-    if (main.dataset.tab === 'contracts') drawContracts();
-    if (main.dataset.tab === 'stock') drawStock();
-    if (main.dataset.tab === 'movers') drawMovers();
+    if (tab === 'contracts') drawContracts();
+    if (tab === 'stock') drawStock();
+    if (tab === 'movers') drawMovers();
     $('tabs').children[0].classList.toggle('new', !!port.passing || s.offers.some(o => o.rush));
   }
 
-  // Map. Icons are drawn once per size and then copied, which phones do quickly.
+  // The camera looks at a point of the map, in pixels at a zoom of 1.
+
+  let ratio = 1, gliding = null;
+  const held = new Set(), mouse = { x: -1, y: -1, drag: null, near: false };
+  const size = () => ({ w: canvas.clientWidth, h: canvas.clientHeight });
+  const least = () => Math.max(0.16, Math.min(size().w / (W * T), size().h / (H * T)));
+  function aim(x, y, z = cam.z) {
+    const { w, h } = size(), pad = 3 * T;
+    cam.z = Math.min(2.5, Math.max(least(), z));
+    const fit = (v, view, whole) => { const half = view / 2 / cam.z; return half * 2 > whole + pad * 2 ? whole / 2 : Math.min(whole + pad - half, Math.max(half - pad, v)); };
+    cam.x = fit(x, w, W * T);
+    cam.y = fit(y, h, H * T);
+  }
+  const toMap = (px, py) => ({ x: cam.x + (px - size().w / 2) / cam.z, y: cam.y + (py - size().h / 2) / cam.z });
+  function zoomAt(px, py, z) {
+    const before = toMap(px, py);
+    cam.z = Math.min(2.5, Math.max(least(), z));
+    const after = toMap(px, py);
+    aim(cam.x + before.x - after.x, cam.y + before.y - after.y);
+  }
+  const lookAt = (x, y, z) => { gliding = { x: (x + 0.5) * T, y: (y + 0.5) * T, z: z ?? Math.max(cam.z, 0.9) }; };
+  function goHome(now) {
+    const all = port.buildings, mid = (k, side) => all.reduce((n, b) => n + b[k] + side(b.type) / 2, 0) / all.length;
+    lookAt(mid('x', P.width) + 2, mid('y', P.height), 1.2);
+    if (now) { aim(gliding.x, gliding.y, gliding.z); gliding = null; }
+  }
+  function moveCamera(dt) {
+    const keys = (...names) => names.some(k => held.has(k)), edge = mouse.near && !mouse.drag && edgeOn, near = 6;
+    const dx = (keys('d', 'arrowright') || edge && mouse.x >= innerWidth - near) - (keys('a', 'arrowleft') || edge && mouse.x <= near);
+    const dy = (keys('s', 'arrowdown') || edge && mouse.y >= innerHeight - near) - (keys('w', 'arrowup') || edge && mouse.y <= near);
+    if (dx || dy) { gliding = null; aim(cam.x + dx * dt * 900 / cam.z, cam.y + dy * dt * 900 / cam.z); }
+    if (!gliding) return;
+    const k = still ? 1 : 1 - Math.exp(-dt * 9), { x, y, z } = gliding;
+    aim(cam.x + (x - cam.x) * k, cam.y + (y - cam.y) * k, cam.z + (z - cam.z) * k);
+    if (Math.abs(x - cam.x) + Math.abs(y - cam.y) < 2 || still) gliding = null;
+  }
+  let edgeOn = true;
+  try { edgeOn = localStorage.getItem(EDGE) !== '0'; } catch {}
+
+  // Map. Icons are drawn once per size and then copied.
 
   const images = Object.fromEntries(Object.keys(GOODS).map(k => { const i = new Image(); i.onload = () => { sprites = {}; }; i.src = svg(k); return [k, i]; }));
-  let sprites = {}, scale = 1;
+  let sprites = {};
+  const cam = { x: 0, y: 0, z: 1 };
   function goods(k, x, y, size) {
-    const key = k + size;
+    const px = size * cam.z * ratio, fine = px <= 24 ? 24 : px <= 48 ? 48 : 96, key = k + fine;
     if (!sprites[key]) {
       const c = sprites[key] = document.createElement('canvas');
-      c.width = c.height = Math.ceil(size * scale);
-      if (images[k].complete) c.getContext('2d').drawImage(images[k], 0, 0, c.width, c.height);
+      c.width = c.height = fine;
+      if (images[k].complete) c.getContext('2d').drawImage(images[k], 0, 0, fine, fine);
     }
     g.drawImage(sprites[key], x, y, size, size);
   }
@@ -533,26 +561,37 @@
   }
 
   function drawMap(dt) {
-    scale = canvas.width / (W * T);
-    g.setTransform(scale, 0, 0, scale, 0, 0);
-    g.fillStyle = '#4f7f8c'; g.fillRect(0, 0, W * T, QUAY * T);
-    g.fillStyle = '#dedbd0'; g.fillRect(0, QUAY * T, W * T, H * T);
-    g.fillStyle = '#c4c2b8'; g.fillRect(0, QUAY * T, W * T, T);
-    g.fillStyle = '#6e706b'; g.fillRect(0, QUAY * T - 4, W * T, 6);
-    g.fillStyle = '#6a6f70'; g.fillRect(0, ROAD * T, W * T, T);
-    g.strokeStyle = '#5b8b98'; g.lineWidth = 2; g.beginPath();
-    for (let i = 0; i < 26; i++) { const x = i * i * 89 % 960, y = 12 + i * 47 % 136; g.moveTo(x, y); g.lineTo(x + 14 + i % 4 * 6, y); }
+    const { w, h } = size(), from = toMap(0, 0), to = toMap(w, h), zoom = cam.z * ratio;
+    const seenBy = (x, y, wide, high, pad = 1) => (x + wide + pad) * T > from.x && (x - pad) * T < to.x && (y + high + pad) * T > from.y && (y - pad) * T < to.y;
+    const x0 = Math.max(0, Math.floor(from.x / T)), x1 = Math.min(W, Math.ceil(to.x / T)), y0 = Math.max(0, Math.floor(from.y / T)), y1 = Math.min(H, Math.ceil(to.y / T));
+    const wide = to.x - from.x, high = to.y - from.y, shore = QUAY * T, road = TOWN * T;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#4f7f8c'; g.fillRect(0, 0, canvas.width, canvas.height);
+    g.setTransform(zoom, 0, 0, zoom, canvas.width / 2 - cam.x * zoom, canvas.height / 2 - cam.y * zoom);
+    g.fillStyle = '#dedbd0'; g.fillRect(from.x, shore, wide, Math.max(0, to.y - shore));
+    g.fillStyle = '#c4c2b8'; g.fillRect(0, shore, W * T, T);
+    g.fillStyle = '#6e706b'; g.fillRect(from.x, shore - 4, wide, 6);
+    g.fillStyle = '#cfd3c0'; g.fillRect(from.x, shore + 2, road - from.x, high);
+    g.fillStyle = '#6a6f70'; g.fillRect(road, shore + 2, T, H * T - shore);
+    g.strokeStyle = '#d5d2c4'; g.lineWidth = 2; g.setLineDash([14, 14]);
+    g.beginPath(); g.moveTo(road + T / 2, shore + 8); g.lineTo(road + T / 2, H * T); g.stroke(); g.setLineDash([]);
+    for (let i = Math.max(0, y0 - QUAY - 1); i < Math.min(H - QUAY - 1, y1); i++) for (let j = 0; j < TOWN; j++) if ((i * 7 + j * 3) % 5) box(j * T + 6, (i + QUAY + 1) * T - 14, 28, 22 + (i * 5 + j) % 3 * 4, 2, ['#b9a58c', '#a8b0a4', '#bfae9e', '#9faab0'][(i * 3 + j) % 4]);
+    g.strokeStyle = '#5b8b98'; g.beginPath();
+    for (let i = x0 - x0 % 2; i < x1; i += 2) { const x = i * T + i * 31 % 40, y = 12 + i * 47 % 136; g.moveTo(x, y); g.lineTo(x + 14 + i % 4 * 6, y); }
     g.stroke();
-    g.strokeStyle = '#d5d2c4'; g.setLineDash([14, 14]);
-    g.beginPath(); g.moveTo(0, (ROAD + 0.5) * T); g.lineTo(W * T, (ROAD + 0.5) * T); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#00000018';
+    if (to.y > H * T) g.fillRect(from.x, H * T, wide, to.y - H * T);
+    if (from.x < 0) g.fillRect(from.x, from.y, -from.x, high);
+    if (to.x > W * T) g.fillRect(W * T, from.y, to.x - W * T, high);
     if (tool) {
-      g.strokeStyle = '#22292b1f'; g.lineWidth = 1; g.beginPath();
-      for (let x = 0; x <= W; x++) { g.moveTo(x * T, 0); g.lineTo(x * T, ROAD * T); }
-      for (let y = 0; y <= ROAD; y++) { g.moveTo(0, y * T); g.lineTo(W * T, y * T); }
+      g.strokeStyle = '#22292b1f'; g.lineWidth = 1 / cam.z; g.beginPath();
+      for (let x = x0; x <= x1; x++) { g.moveTo(x * T, y0 * T); g.lineTo(x * T, y1 * T); }
+      for (let y = y0; y <= y1; y++) { g.moveTo(x0 * T, y * T); g.lineTo(x1 * T, y * T); }
       g.stroke();
     }
 
     for (const b of port.buildings) {
+      if (!seenBy(b.x, b.y, P.width(b.type), P.height(b.type))) continue;
       const x = b.x * T, y = b.y * T;
       g.globalAlpha = b.closing ? 0.45 : 1;
       if (b.type === 'berth') { box(x + 2, y + 5, 156, 73, 2, '#426f7c'); text(`Berth ${berths().indexOf(b) + 1}`, x + 150, y + 24, '#b9d2d8', 14, 600, 'right'); }
@@ -570,28 +609,29 @@
         if (b.type === 'office') for (let i = 0; i < 9; i++) box(x + 8 + i % 3 * 9, y + 8 + Math.floor(i / 3) * 9, 6, 6, 1, '#e9e6dc');
         if (b.type === 'buyer') { box(x + 9, y + 8, 22, 24, 1, '#f4f2ea'); for (let i = 0; i < 4; i++) box(x + 12, y + 12 + i * 5, 16, 2, 0, '#8a6f95'); }
         if (b.type === 'booker') { box(x + 8, y + 9, 24, 22, 1, '#f4f2ea'); box(x + 8, y + 9, 24, 6, 1, '#c77f1a'); if (b.good) goods(b.good, x + 13, y + 16, 14); }
-        if (b.type === 'bay') { box(x + 4, y + 47, 22, 17, 1, '#f4f2ea'); box(x + 27, y + 49, 9, 13, 2, '#8c4a43'); }
+        if (b.type === 'bay') { box(x - 18, y + 6, 15, 20, 1, '#f4f2ea'); box(x - 17, y + 27, 13, 8, 2, '#8c4a43'); }
       }
       if (b.up && b.type !== 'crane') star(x + P.width(b.type) * T - 2, y + (b.type === 'berth' ? 7 : 2));
       g.globalAlpha = 1;
     }
 
     const ease = still ? 1 : 1 - Math.exp(-dt * 3 * Math.max(1, speed));
-    let queue = 0;
+    const queue = {};
     for (const ship of port.ships) {
       if (ship.state === 'sailing') continue;
       const berth = P.byId(port, ship.berth);
-      const to = ship.state === 'working' ? { x: berth.x * T, y: berth.y * T } : { x: 800 - queue++ * 165, y: -6 };
-      const at = seen.get(ship.id) || { x: 1000, y: -6 };
+      const to = ship.state === 'working' ? { x: berth.x * T, y: berth.y * T } : { x: (berth.x + (queue[berth.id] = (queue[berth.id] || 0) + 1) * 1.5) * T, y: -6 };
+      const at = seen.get(ship.id) || { x: to.x + 900, y: -6 };
       at.x += (to.x - at.x) * ease; at.y += (to.y - at.y) * ease; at.ship = ship;
       seen.set(ship.id, at);
     }
-    for (const [id, at] of seen) if (!port.ships.some(o => o.id === id)) { seen.delete(id); leaving.push(at); }
-    leaving = leaving.filter(at => at.x > -200);
+    for (const [id, at] of seen) if (!port.ships.some(o => o.id === id)) { seen.delete(id); leaving.push({ ...at, far: at.x - 1100 }); }
+    leaving = leaving.filter(at => at.x > at.far);
     for (const at of leaving) { at.x -= dt * 200 * Math.max(1, speed); at.y += (-6 - at.y) * ease; drawShip(at.ship, at.x, at.y); }
     for (const at of seen.values()) drawShip(at.ship, at.x, at.y);
 
     for (const b of P.of(port, 'crane')) {
+      if (!seenBy(b.x, b.y, 1, 1)) continue;
       const x = b.x * T, y = b.y * T;
       g.globalAlpha = b.closing ? 0.45 : 1;
       box(x + 2, y + 2, 36, 36, 1, '#adaba0'); box(x + 6, y + 2, 28, 10, 2, '#b98a3a'); box(x + 17, y - 38, 6, 46, 1, '#b98a3a'); box(x + 12, y - 40, 16, 5, 1, '#7d5b20');
@@ -602,6 +642,7 @@
       g.globalAlpha = 1;
     }
     port.movers.forEach((m, i) => {
+      if (!seenBy(m.x, m.y, 1, 1)) return;
       const x = m.x * T + (i % 2 ? 21 : 3), y = m.y * T + ((i >> 1) % 2 ? 21 : 3);
       box(x, y, 17, 17, 3, '#22292b');
       if (m.box) goods(m.box.good, x + 1.5, y + 1.5, 14);
@@ -617,10 +658,24 @@
     }
   }
 
+  function drawMini() {
+    const k = 2 * (window.devicePixelRatio || 1);
+    if (mini.width !== W * k) { mini.width = W * k; mini.height = H * k; }
+    m.setTransform(k, 0, 0, k, 0, 0);
+    m.fillStyle = '#dedbd0'; m.fillRect(0, 0, W, H);
+    m.fillStyle = '#4f7f8c'; m.fillRect(0, 0, W, QUAY);
+    m.fillStyle = '#6a6f70'; m.fillRect(TOWN, QUAY, 1, H);
+    for (const b of port.buildings) { m.fillStyle = b.id === chosen ? '#c77f1a' : b.type === 'berth' ? '#22404a' : b.type === 'yard' ? '#9a8a62' : '#46565b'; m.fillRect(b.x, b.y, P.width(b.type), P.height(b.type)); }
+    for (const o of port.ships) if (o.state !== 'sailing') { const b = P.byId(port, o.berth); m.fillStyle = '#e9c46a'; m.fillRect(b.x + 0.5, o.state === 'working' ? b.y + 0.5 : 0.3, 3, 1); }
+    const a = toMap(0, 0), z = toMap(size().w, size().h);
+    m.strokeStyle = '#a8321f'; m.lineWidth = 0.8;
+    m.strokeRect(Math.max(0.4, a.x / T), Math.max(0.4, a.y / T), Math.min(W, z.x / T) - Math.max(0, a.x / T) - 0.8, Math.min(H, z.y / T) - Math.max(0, a.y / T) - 0.8);
+  }
+
   // Input
 
   function tile(e) {
-    const r = canvas.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * W), y = Math.floor((e.clientY - r.top) / r.height * H);
+    const p = toMap(e.clientX, e.clientY), x = Math.floor(p.x / T), y = Math.floor(p.y / T);
     return tool === 'berth' ? { x: Math.max(0, Math.min(W - 4, x - 1)), y: y < QUAY ? QUAY - 2 : y } : { x, y };
   }
   const under = p => port.buildings.find(b => p.x >= b.x && p.x < b.x + P.width(b.type) && p.y >= b.y && p.y < b.y + P.height(b.type));
@@ -631,14 +686,32 @@
   }
   const attempt = (err, done) => { if (err) say(err + '.', true); else { notice = null; if (done) say(done); save(); } return !err; };
 
-  canvas.addEventListener('pointermove', e => { hover = e.pointerType === 'mouse' ? tile(e) : null; });
-  canvas.addEventListener('pointerleave', () => { hover = null; });
+  addEventListener('pointermove', e => {
+    Object.assign(mouse, { x: e.clientX, y: e.clientY, near: true });
+    hover = e.target === canvas ? tile(e) : null;
+    if (!mouse.drag) return;
+    aim(mouse.drag.x - (e.clientX - mouse.drag.px) / cam.z, mouse.drag.y - (e.clientY - mouse.drag.py) / cam.z);
+  });
+  document.documentElement.addEventListener('pointerleave', () => { mouse.near = false; hover = null; });
+  canvas.addEventListener('pointerdown', e => {
+    if (e.button !== 1) return;
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    gliding = null;
+    mouse.drag = { px: e.clientX, py: e.clientY, x: cam.x, y: cam.y };
+  });
+  for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, e => { if (end === 'pointercancel' || e.button === 1) mouse.drag = null; });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); gliding = null; zoomAt(e.clientX, e.clientY, cam.z * Math.exp(-Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 100) * 0.002)); }, { passive: false });
+  canvas.addEventListener('contextmenu', e => { e.preventDefault(); setTool(null); chosen = null; });
+  const jump = e => { const r = mini.getBoundingClientRect(); gliding = null; aim((e.clientX - r.left) / r.width * W * T, (e.clientY - r.top) / r.height * H * T); };
+  mini.addEventListener('pointerdown', e => { mini.setPointerCapture(e.pointerId); jump(e); });
+  mini.addEventListener('pointermove', e => { if (e.buttons & 1) jump(e); });
   canvas.addEventListener('click', e => {
     const p = tile(e);
-    if (tool === 'reserve') { const b = under(p); return attempt(b ? P.reserve(port, b.id, b.only === keepFor ? null : keepFor) : 'Tap a yard'); }
+    if (tool === 'reserve') { const b = under(p); return attempt(b ? P.reserve(port, b.id, b.only === keepFor ? null : keepFor) : 'Click a yard'); }
     if (tool === 'upgrade') {
       const b = under(p);
-      if (!b || !UPGRADES[b.type]) return attempt(b ? 'That has no upgrades' : 'Tap a building');
+      if (!b || !UPGRADES[b.type]) return attempt(b ? 'That has no upgrades' : 'Click a building');
       if (upKey && b.type === 'yard') return attempt(P.upgrade(s, port, b.id, upKey));
       if (b.up) return attempt(`It already has ${UPGRADES[b.type][b.up].name.toLowerCase()}`);
       return askUpgrade(b.id);
@@ -652,12 +725,12 @@
 
   const ACTIONS = {
     speed: v => setSpeed(+v),
-    tab: v => setTab(v),
+    tab: v => setTab(tab === v ? null : v),
     tool: v => setTool(v),
-    zoom: () => zoom(true),
+    keys: () => showKeys(),
     drop: () => setTool(null),
     improve: () => askUpgrade(chosen),
-    shut: () => $('upgrade').close(),
+    shut: () => { $('upgrade').close(); $('keys').close(); },
     pick: v => {
       const b = P.byId(port, +$('upgrade').dataset.id);
       $('upgrade').close();
@@ -667,7 +740,7 @@
       upKey = v;
     },
     fold: v => { if (!opened.delete(+v)) opened.add(+v); },
-    show: v => { setTool(null); chosen = +v; },
+    show: v => { const b = P.byId(port, +v); setTool(null); chosen = b.id; lookAt(b.x + 2, b.y + 4); },
     build: v => { setTab('build'); if (tool !== v) setTool(v); },
     accept: v => attempt(P.acceptContract(s, port, +v)),
     order: (v, d) => startOrder(v, +d.need, +d.by, +d.for),
@@ -695,7 +768,7 @@
     if (track && P.bookerAt(port, P.byId(port, +track.dataset.track))) attempt('A contract booker runs that berth');
     else if (track) {
       const r = track.getBoundingClientRect();
-      if (main.dataset.tab !== 'ships') setTab('ships');
+      if (tab !== 'ships') setTab('ships');
       draft.berth = +track.dataset.track;
       draft.auto = false;
       draft.arrival = Math.max(Math.ceil(soonest()), Math.round(s.time - BACK + (e.clientX - r.left) / r.width * VIEW));
@@ -755,19 +828,49 @@
     if (!confirmed('restart')) return;
     seen.clear(); leaving = []; notice = null; chosen = null;
     draft = { ...draft, good: 'log', berth: null, auto: true, contract: null, every: 0 };
-    s = P.newGame(); [port] = s.ports; setSpeed(0); setTab('contracts'); save();
+    s = P.newGame(); [port] = s.ports; setSpeed(0); setTab('contracts'); goHome(); save();
   });
+  const TABS = ['contracts', 'ships', 'movers', 'stock', 'build'];
+  const KEYS = [['W A S D or arrows', 'Move the map'], ['Mouse at the edge', 'Move the map'], ['Wheel', 'Zoom towards the cursor'], ['Middle button', 'Drag the map'], ['H', 'Go to your port'], ['1 to 5', 'Open or close a panel'], ['T', 'Timetable'], ['M', 'Minimap'], ['Space', 'Pause or play'], ['- and +', 'Slower or faster'], ['Right click or Esc', 'Put down what you are building'], ['?', 'This list']];
+  function showKeys() {
+    $('keys').innerHTML = `<h2>Keys</h2><table><tbody>${KEYS.map(([k, v]) => `<tr><td><b>${k}</b></td><td>${v}</td></tr>`).join('')}</tbody></table><label class="check"><input type="checkbox" id="edge" ${edgeOn ? 'checked' : ''}> Move the map when the mouse is at the edge of the window</label><button data-shut>Close</button>`;
+    $('keys').showModal();
+  }
+  $('keys').addEventListener('change', e => { edgeOn = e.target.checked; try { localStorage.setItem(EDGE, edgeOn ? 1 : 0); } catch {} });
+  const PRESS = {
+    escape: () => { if (!tool && chosen == null) setTab(null); setTool(null); chosen = null; },
+    ' ': () => setSpeed(speed ? 0 : 1),
+    h: () => goHome(),
+    t: () => { $('berths').hidden = !$('berths').hidden; },
+    m: () => { mini.hidden = !mini.hidden; },
+    '-': () => setSpeed({ 8: 3, 3: 1 }[speed] || 0),
+    '+': () => setSpeed({ 0: 1, 1: 3 }[speed] || 8),
+    '?': () => showKeys(),
+  };
+  PRESS['='] = PRESS['+'];
+  TABS.forEach((name, i) => { PRESS[i + 1] = () => setTab(tab === name ? null : name); });
   addEventListener('keydown', e => {
-    if (e.key === 'Escape') { setTool(null); chosen = null; }
-    if (e.key === ' ' && !e.target.closest('button, input, select')) { e.preventDefault(); setSpeed(speed ? 0 : 1); }
+    const key = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+    if (e.target.closest('input:not([type=checkbox]), select')) { if (key === 'escape') e.target.blur(); return; }
+    if (key === ' ' || key.startsWith('arrow')) e.preventDefault();
+    held.add(key);
+    if (e.repeat || !PRESS[key]) return;
+    document.activeElement?.blur();
+    PRESS[key]();
+    painted = 0;
   });
+  addEventListener('keyup', e => held.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => held.clear());
   addEventListener('pagehide', save);
   setInterval(save, 3000);
 
-  new ResizeObserver(() => {
-    const w = Math.round(canvas.clientWidth * Math.min(2, devicePixelRatio || 1));
-    if (w && canvas.width !== w) { canvas.width = w; canvas.height = Math.round(w * H / W); sprites = {}; }
-  }).observe(canvas);
+  const fit = () => {
+    ratio = Math.min(2, devicePixelRatio || 1);
+    canvas.width = Math.round(canvas.clientWidth * ratio);
+    canvas.height = Math.round(canvas.clientHeight * ratio);
+    aim(cam.x, cam.y);
+  };
 
   function tell(events) {
     const spoiled = {};
@@ -796,17 +899,22 @@
     for (carry += dt * speed * HOURS_PER_SECOND; carry >= DT; carry -= DT) P.step(s, DT);
     if (s.events.length) tell(s.events.splice(0));
     if (now - painted > 250) { painted = now; drawPanels(); }
+    moveCamera(dt);
     drawMap(dt);
+    if (!mini.hidden) drawMini();
     requestAnimationFrame(frame);
   }
 
   function start(data) {
     let saved = null;
-    try { saved = JSON.parse([SAVE, ...OLD].map(k => localStorage.getItem(k)).find(Boolean)); } catch {}
+    try { saved = JSON.parse(localStorage.getItem(SAVE)); } catch {}
     s = P.load(data) || P.load(saved) || P.newGame();
     [port] = s.ports;
     setSpeed(0);
     setTab('contracts');
+    fit();
+    goHome(true);
+    new ResizeObserver(fit).observe(canvas);
     requestAnimationFrame(t => { last = t; frame(t); });
   }
   const hot = window.claude?.hot;

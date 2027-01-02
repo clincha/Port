@@ -2,6 +2,18 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## Roads (experiment, on the `roads` branch)
+
+PC only, with its own saves. It may never be released.
+
+### Stage 1: map and camera
+
+- The map is 96 by 64 squares and fills the window. The town road runs down the left side
+- Move with WASD, the arrow keys, the edges of the window or the middle mouse button, and zoom with the wheel
+- Minimap, and panels that open and close with the 1 to 5 keys. T hides the timetable and M the minimap
+- Movers drive a third faster, as trips are longer
+- Layouts for phones and tablets are gone
+
 ## [0.7.0] - 2027-01-02
 
 ### Added

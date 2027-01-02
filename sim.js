@@ -1,6 +1,7 @@
 (function (root) {
-  const { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, LEVELS, RULES, W, H, QUAY, ROAD } = root.PortData;
+  const { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, LEVELS, RULES, START, W, H, QUAY, TOWN } = root.PortData;
 
+  const VERSION = 'roads-1';
   const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
   const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
   const width = type => BUILDINGS[type].w || 1;
@@ -24,18 +25,13 @@
   // Game: time, money and contracts. Port: everything in one place, so a game can hold several.
   function newGame(seed = Date.now() | 0) {
     const g = {
-      v: 7, seed, time: 0, money: RULES.startMoney, loan: 0, trust: RULES.startTrust, bestTrust: RULES.startTrust, nextId: 1,
+      v: VERSION, seed, time: 0, money: RULES.startMoney, loan: 0, trust: RULES.startTrust, bestTrust: RULES.startTrust, nextId: 1,
       ports: [], offers: [], contracts: [], history: [], events: [], customers: {}, nextEvent: RULES.firstEvent, rushNext: true,
       stats: { sales: 0, contracts: 0, goods: 0, shipping: 0, upkeep: 0, built: 0, penalties: 0, refunds: 0, loans: 0, repaid: 0, delivered: 0, onTime: 0, spoiled: 0 },
     };
     const port = { id: g.nextId++, name: 'Home port', buildings: [], ships: [], standing: [], recent: [], market: {}, movers: [], order: ['ships', 'factories', 'trucks'], passing: null, use: 0, used: [], hour: [0, 0] };
     g.ports.push(port);
-    place(g, port, 'berth', 10, QUAY - 2);
-    place(g, port, 'crane', 11, QUAY);
-    for (let x = 8; x < 18; x++) place(g, port, 'yard', x, 7);
-    place(g, port, 'bay', 12, ROAD - 1);
-    place(g, port, 'sawmill', 12, 9);
-    place(g, port, 'depot', 10, 9);
+    for (const [type, x, y] of START.buildings) place(g, port, type, x, y);
     for (const good of Object.keys(GOODS)) trade(port, good);
     for (let i = 0; i < RULES.startMovers; i++) addMover(g, port);
     openingJob(g, port);
@@ -90,11 +86,11 @@
   // Building
 
   const ZONES = {
-    water: (port, x, y, h) => y + h === QUAY || 'goes on the water against the quay',
+    water: (port, x, y, h) => (x > TOWN && y + h === QUAY) || 'goes on the water against the quay',
     quay: (port, x, y) => (y === QUAY && !!berthOf(port, { x })) || 'goes on the quay edge, below a berth',
     crane: (port, x, y) => of(port, 'crane').some(c => c.x === x && c.y === y - 1) || 'goes directly below a crane',
-    land: (port, x, y, h) => (y > QUAY && y + h <= ROAD) || 'goes between the quay and the road',
-    road: (port, x, y) => y === ROAD - 1 || 'goes beside the road',
+    land: (port, x, y) => (x > TOWN && y > QUAY) || 'goes on land, clear of the town road',
+    town: (port, x, y) => (x === TOWN + 1 && y > QUAY) || 'goes beside the town road',
   };
 
   function canPlace(g, port, type, x, y) {
@@ -1020,7 +1016,7 @@
     return ship.staged || stock(port, ship.good) ? 'Waiting for movers' : `Waiting for ${GOODS[ship.good].name}`;
   }
 
-  const load = g => g?.v === 5 || g?.v === 6 ? Object.assign(g, { v: 7 }) : g?.v === 7 ? g : null;
+  const load = g => g?.v === VERSION ? g : null;
 
   root.PortSim = {
     newGame, load, step, build, canPlace, demolish, order, checkOrder, orderCost, cancelStanding, borrow,
