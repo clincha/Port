@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Port</title>
-<meta name="claude:search" content="A top-down 2D port trading and processing game. The player orders cargo ships days ahead, turns logs into lumber, rice and fish into sushi, and lumber and steel into furniture in factories placed on a grid, sells to a local market by truck and ships contracts out by sea, planning it all on a berth timetable. Calm, dense management sim look with a muted harbour map and small goods icons. In the spirit of Anno and Transport Tycoon.">
+<title>Port: roads</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<canvas id="map" aria-label="Port map"></canvas>
 <header>
-  <h1>Port <small>v0.7.0</small></h1>
+  <h1>Port <small>roads</small></h1>
   <dl>
     <div><dt>Money</dt><dd id="money"></dd></div>
     <div><dt>Running cost</dt><dd id="upkeep"></dd></div>
@@ -21,61 +21,62 @@
   <div class="speeds" id="speeds" role="group" aria-label="Game speed">
     <button data-speed="0">Pause</button><button data-speed="1">1x</button><button data-speed="3">3x</button><button data-speed="8">8x</button>
   </div>
+  <button data-keys>Keys</button>
   <button id="restart">New game</button>
 </header>
-<main data-tab="contracts">
-  <section id="port">
-    <p id="hint" role="status"></p>
-    <div class="scroll"><canvas id="map" aria-label="Port map"></canvas></div>
-    <button id="zoom" data-zoom>Zoom in</button>
-    <div id="have" role="group" aria-label="Goods in the port"></div>
-    <div id="inspector"></div>
-  </section>
-  <nav id="tabs">
-    <button data-tab="contracts">Contracts</button><button data-tab="ships">Ships</button><button data-tab="movers">Movers</button><button data-tab="stock">Stock</button><button data-tab="build">Build</button>
-  </nav>
+<div id="top">
+  <div id="have" role="group" aria-label="Goods in the port"></div>
+  <p id="hint" role="status"></p>
+</div>
+<nav id="tabs">
+  <button data-tab="contracts">Contracts<kbd>1</kbd></button><button data-tab="ships">Ships<kbd>2</kbd></button><button data-tab="movers">Movers<kbd>3</kbd></button><button data-tab="stock">Stock<kbd>4</kbd></button><button data-tab="build">Build<kbd>5</kbd></button>
+</nav>
+<aside id="panel">
   <section id="build"><div id="tools" role="group" aria-label="Build"></div></section>
+  <section id="contracts">
+    <div id="hurry"></div>
+    <div id="current"></div>
+    <h2>Offers</h2>
+    <div id="offers"></div>
+    <label class="check"><input type="checkbox" id="slow" checked> Slow to 1x for rush jobs and passing ships</label>
+    <div id="customers"></div>
+    <div id="history"></div>
+  </section>
+  <section id="ships">
+    <h2 id="form-title">Order cargo</h2>
+    <form id="form">
+      <div id="goods" role="group" aria-label="Cargo"></div>
+      <div class="field" id="qty-row"><label for="qty">Boxes</label><span class="stepper"><button type="button" data-qty="-4" aria-label="4 fewer">&minus;</button><input id="qty" type="number" inputmode="numeric"><button type="button" data-qty="4" aria-label="4 more">+</button></span></div>
+      <div class="field"><span>Arrives</span><span class="stepper"><button type="button" data-hours="-6" aria-label="6 hours earlier">&minus;</button><output id="arrival"></output><button type="button" data-hours="6" aria-label="6 hours later">+</button></span></div>
+      <div class="field"><span></span><button type="button" id="next-free">Next free slot</button></div>
+      <div class="field" id="berth-row"><label for="berth">Berth</label><select id="berth"></select></div>
+      <div class="field" id="repeat-row"><label for="repeat">Repeat</label><select id="repeat"></select></div>
+      <p id="verdict"></p>
+      <div class="actions"><button type="submit" id="submit" class="primary"></button><button type="button" id="cancel-book" hidden>Back</button></div>
+    </form>
+    <div id="recent"></div>
+    <div id="standing"></div>
+  </section>
+  <section id="movers"></section>
+  <section id="stock">
+    <h2>Stock and local market</h2>
+    <table><thead><tr><th>Goods</th><th>Have</th><th>Price</th><th>Sell</th><th>Keep</th><th>Most</th></tr></thead><tbody id="stock-rows"></tbody></table>
+    <p>Have counts everything in the port. The number beside the lock is how much of it is reserved for your contracts.</p>
+    <p><b>Keep</b> is the least you want: trucks leave that many, and a buying office orders more. <b>Most</b> is a limit: factories stop there, and trucks sell anything above it, ticked or not.</p>
+    <div id="buyer"></div>
+    <div id="recipes"></div>
+    <h2>Selling</h2>
+    <p>Trucks sell ticked goods, apart from what your contracts need and the number you keep. Prices change every day, and the line shows the last two weeks. Selling a lot at once also lowers the price for a few days.</p>
+    <div id="bank"></div>
+  </section>
+</aside>
+<div id="foot">
+  <div id="inspector"></div>
   <section id="berths" aria-label="Berth timetable"><div id="ticks"></div><div id="rows"></div></section>
-  <aside>
-    <section id="contracts">
-      <div id="hurry"></div>
-      <div id="current"></div>
-      <h2>Offers</h2>
-      <div id="offers"></div>
-      <label class="check"><input type="checkbox" id="slow" checked> Slow to 1x for rush jobs and passing ships</label>
-      <div id="customers"></div>
-      <div id="history"></div>
-    </section>
-    <section id="ships">
-      <h2 id="form-title">Order cargo</h2>
-      <form id="form">
-        <div id="goods" role="group" aria-label="Cargo"></div>
-        <div class="field" id="qty-row"><label for="qty">Boxes</label><span class="stepper"><button type="button" data-qty="-4" aria-label="4 fewer">&minus;</button><input id="qty" type="number" inputmode="numeric"><button type="button" data-qty="4" aria-label="4 more">+</button></span></div>
-        <div class="field"><span>Arrives</span><span class="stepper"><button type="button" data-hours="-6" aria-label="6 hours earlier">&minus;</button><output id="arrival"></output><button type="button" data-hours="6" aria-label="6 hours later">+</button></span></div>
-        <div class="field"><span></span><button type="button" id="next-free">Next free slot</button></div>
-        <div class="field" id="berth-row"><label for="berth">Berth</label><select id="berth"></select></div>
-        <div class="field" id="repeat-row"><label for="repeat">Repeat</label><select id="repeat"></select></div>
-        <p id="verdict"></p>
-        <div class="actions"><button type="submit" id="submit" class="primary"></button><button type="button" id="cancel-book" hidden>Back</button></div>
-      </form>
-      <div id="recent"></div>
-      <div id="standing"></div>
-    </section>
-    <section id="movers"></section>
-    <section id="stock">
-      <h2>Stock and local market</h2>
-      <table><thead><tr><th>Goods</th><th>Have</th><th>Price</th><th>Sell</th><th>Keep</th><th>Most</th></tr></thead><tbody id="stock-rows"></tbody></table>
-      <p>Have counts everything in the port. The number beside the lock is how much of it is reserved for your contracts.</p>
-      <p><b>Keep</b> is the least you want: trucks leave that many, and a buying office orders more. <b>Most</b> is a limit: factories stop there, and trucks sell anything above it, ticked or not.</p>
-      <div id="buyer"></div>
-      <div id="recipes"></div>
-      <h2>Selling</h2>
-      <p>Trucks sell ticked goods, apart from what your contracts need and the number you keep. Prices change every day, and the line shows the last two weeks. Selling a lot at once also lowers the price for a few days.</p>
-      <div id="bank"></div>
-    </section>
-  </aside>
-</main>
+</div>
+<canvas id="mini" aria-label="Minimap"></canvas>
 <dialog id="upgrade" aria-label="Upgrade"></dialog>
+<dialog id="keys" aria-label="Keys"></dialog>
 <script src="data.js"></script>
 <script src="sim.js"></script>
 <script src="ui.js"></script>

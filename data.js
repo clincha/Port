@@ -16,14 +16,14 @@
     furniture: { in: { lumber: 2, steel: 1 }, out: { furniture: 1 }, hours: 2 },
   };
 
-  // zone: water, quay, land, road, or crane (directly below one).
+  // zone: water, quay, land, town, or crane (directly below one).
   const BUILDINGS = {
     berth: { name: 'Berth', blurb: 'room for one ship', zone: 'water', w: 4, h: 2, cost: 1800, upkeep: 10, required: true },
     crane: { name: 'Crane', blurb: 'lifts boxes between ship and quay', zone: 'quay', cost: 700, upkeep: 6, slots: 3, required: true },
     yard: { name: 'Yard', blurb: 'stores 4 boxes', zone: 'land', cost: 120, upkeep: 1, slots: 4, required: true },
     shed: { name: 'Timber shed', blurb: 'holds 32 boxes, logs and lumber only', zone: 'land', w: 2, h: 2, cost: 800, upkeep: 4, slots: 32, holds: ['log', 'lumber'] },
     cold: { name: 'Cold store', blurb: 'holds 24 boxes, fish and sushi only, which last twice as long', zone: 'land', w: 2, h: 2, cost: 1100, upkeep: 16, slots: 24, holds: ['fish', 'sushi'], fresh: 2, trust: 3 },
-    bay: { name: 'Truck bay', blurb: 'sells to the local market', zone: 'road', cost: 500, upkeep: 4, required: true },
+    bay: { name: 'Truck bay', blurb: 'sells to the local market', zone: 'town', cost: 500, upkeep: 4, required: true },
     sawmill: { name: 'Sawmill', blurb: 'logs into lumber', zone: 'land', w: 2, h: 2, cost: 800, upkeep: 8, recipe: 'lumber', trust: 0 },
     kitchen: { name: 'Sushi kitchen', blurb: 'rice and fish into sushi', zone: 'land', w: 2, h: 2, cost: 1400, upkeep: 12, recipe: 'sushi', trust: 3 },
     workshop: { name: 'Workshop', blurb: 'lumber and steel into furniture', zone: 'land', w: 2, h: 2, cost: 2200, upkeep: 16, recipe: 'furniture', trust: 6 },
@@ -62,7 +62,7 @@
 
   const RULES = {
     startMoney: 1700, startTrust: 0,
-    speed: 8, lift: 0.45, handle: 0.1, bayTime: 0.25, bayQueue: 3,
+    speed: 11, lift: 0.45, handle: 0.1, bayTime: 0.25, bayQueue: 3,
     moverCost: 300, moverUpkeep: 4, startMovers: 3, useHours: 120,
     swing: 0.34, calm: 0.18, trendMin: 0.7, trendMax: 1.4, history: 14,
     firstEvent: 40, eventGap: 60, rushPremium: 3.5, rushLife: 18, bargain: 0.55,
@@ -74,5 +74,9 @@
     loan: 1000, loanRepay: 1250, loanShare: 0.25, refund: 0.5, logLength: 8,
   };
 
-  root.PortData = { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, LEVELS, RULES, W: 24, H: 14, QUAY: 4, ROAD: 13 };
+  const START = {
+    buildings: [['berth', 9, 2], ['crane', 10, 4], ...[7, 8].flatMap(y => [8, 9, 10, 11, 12].map(x => ['yard', x, y])), ['bay', 3, 8], ['sawmill', 10, 12], ['depot', 7, 11]],
+  };
+
+  root.PortData = { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, LEVELS, RULES, START, W: 96, H: 64, QUAY: 4, TOWN: 2 };
 })(typeof window === 'undefined' ? globalThis : window);
