@@ -1,8 +1,57 @@
 # Features
 
-What the game does as of v0.7.0. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
+What the `roads` experiment does. It is for a PC, with a mouse and keyboard. See the [changelog](../CHANGELOG.md) for what changed and when. For the released game, open this page [at its tag](https://github.com/clincha/Port/blob/v0.7.0/docs/features.md).
 
-![A busy port](images/v0.6.0/busy-port.png)
+![A busy port](images/roads/busy-port.png)
+
+## The map
+
+The map is 96 by 64 squares and fills the window. Move with WASD, the arrow keys, the edges of the window or the middle mouse button. The wheel zooms towards the cursor, and H goes back to your port. Click the minimap to jump somewhere.
+
+The panels on the right open and close with the 1 to 5 keys.
+
+## Roads and stations
+
+![Movers at work](images/roads/traffic.gif)
+
+Movers only drive on roads. They keep to the left, queue behind each other and never overlap.
+
+- Road (G): drag from one square to another. It joins whatever roads it starts and ends on. Hold Shift to turn the corner the other way. $10 a square.
+- One-way (O): drag along a road in the direction movers should go. Lay road over it to make it two-way again.
+- Station (F): click a square between a building and a road. R turns it. $50.
+- Remove (X): drag over roads, or click a station or building. Roads and stations refund in full.
+
+Yards, stores, factories and truck bays each need a station facing a road. Yards that touch share their stations. Cranes and loading blocks are their own stations, and need a road below them. A depot only needs a road beside it, and offices and bookers need none.
+
+One mover at a time can use a station. Click one to make it pick up only or drop off only.
+
+A building that isn't connected gets a red mark, and says what it lacks.
+
+If you remove the road under a mover, it moves to the closest road that leads home, even if that is full, and waits beside it. Waiting movers join the road one at a time.
+
+## Traffic
+
+![The traffic overlay](images/roads/traffic-overlay.png)
+
+V shows the traffic: blue roads are moving, amber ones are slow and red ones are queueing. Thicker lines are busier. Point at a road to see how many movers use it, how long they lose there and what they are waiting for. The Movers tab lists the three worst places. Click a mover to see what it is doing and who is in its way.
+
+Movers know where the recent queues were and go round if that is quicker. They don't stop in front of a station they aren't using, unless they have waited a while.
+
+### Gridlock
+
+![Gridlock](images/roads/gridlock.png)
+
+Movers that wait for each other in a circle are stuck. They look for another way for a little over an hour, and then it is up to you. The game slows down, tells you, and rings the movers in red, with an arrow from each to the one in its way. J goes there.
+
+![Clearing it](images/roads/gridlock-fixed.gif)
+
+To clear it, remove the road under one of them and lay it again. To stop it coming back, give them more room:
+
+- Keep stations away from junctions. A mover turning into one holds up the junction behind it.
+- Spread stations out, and give busy buildings more than one.
+- Add a second way round, or split pick-ups from drop-offs.
+- One-way roads can't block each other head on, but trips get longer.
+- More movers don't help a full road.
 
 ## Goods
 
@@ -20,13 +69,13 @@ These are the usual prices. They change every day, see [the market](#stock-and-t
 
 ## Contracts
 
-![A contract and its steps](images/v0.6.0/contract.png)
+![A contract and its steps](images/roads/contract.png)
 
 Contracts pay nearly twice the market price for a set amount by a set day. You can hold one at first, and one more for each office you build, up to 4.
 
 An accepted contract shows how long is left and the next thing to do. Once its supplies are sorted and its ship is booked, it shrinks to two lines and moves below the ones that need you.
 
-Tap a contract to see all its steps: what to build, what to order and by when, and when to book the ship that collects it. Each button opens the right form already filled in. The dates are the latest that still meet the deadline. Going earlier leaves room for things to go wrong.
+Click a contract to see all its steps: what to build, what to order and by when, and when to book the ship that collects it. Each button opens the right form already filled in. The dates are the latest that still meet the deadline. Going earlier leaves room for things to go wrong.
 
 - On time: full pay and 1 trust.
 - Late: 10% less for each day, and no trust.
@@ -57,9 +106,7 @@ Late or short deliveries lower your standing, and missed ones lower it a lot. If
 
 ### Contract booker
 
-![Two contract bookers](images/v0.7.0/booker.png)
-
-A contract booker runs one berth for one product. Build it, then choose both below the map. You can change them later.
+A contract booker runs one berth for one product. Build it, then choose both in the bar at the bottom. You can change them later.
 
 - It takes the best-paid offer for its product that should be ready in time, won't hold up your other contracts, and has room in the yards. Then it books the ship.
 - It works on one contract at a time, and doesn't use your contract slots. Its contracts are marked "Booker".
@@ -81,41 +128,43 @@ The game slows to 1x when either turns up. You can switch that off under Contrac
 
 ## Movers
 
-![Movers](images/v0.6.1/movers.png)
+![Movers](images/roads/movers.png)
 
 Movers carry every box between the quay, yards, factories and trucks. Cranes only lift between the ship and the quay, and stop when the quay below them is full.
 
-You start with 3. Each one costs $300, plus $4 a day, and a depot has room for 4. The Movers tab shows how busy they were each hour for the last 5 days. Point at the graph, or tap it, to read one hour. "Fill" buys enough movers for all the free spaces, or as many as you can pay for.
+Boxes far from a station take a little longer to fetch, so spread stations along a block of yards.
+
+You start with 3. Each one costs $300, plus $4 a day, and a depot has room for 4. The Movers tab shows how busy they were each hour for the last 5 days. Point at the graph, or click it, to read one hour. "Fill" buys enough movers for all the free spaces, or as many as you can pay for.
 
 The tab also lets you choose what they do first: ships, factories or trucks.
 
 ## Ordering ships
 
-![Ordering cargo](images/v0.6.0/ordering.png)
+![Ordering cargo](images/roads/ordering.png)
 
-Every order is a ship that needs time at a berth. Choose the cargo, the number of boxes and when it arrives. The outlined block on the timetable is the ship you are about to order. You can also tap the timetable to move it, or press "Next free slot".
+Every order is a ship that needs time at a berth. Choose the cargo, the number of boxes and when it arrives. The outlined block on the timetable is the ship you are about to order. You can also click the timetable to move it, or press "Next free slot".
 
 The price of each cargo is marked cheap, normal or dear compared with its usual price.
 
 Each ship costs $90 on top of its cargo, paid when you order. A ship to collect a contract costs $60 and needs a day's notice.
 
-"Order again" repeats a recent order in one tap, at the next free slot.
+"Order again" repeats a recent order in one click, at the next free slot.
 
 "Repeat" places the same order every few days until you stop it. If you can't pay for one, it is skipped.
 
 ## Timetable
 
-![Timetable](images/v0.6.0/timetable.png)
+![Timetable](images/roads/timetable.png)
 
 Blue ships bring cargo, yellow ships collect contracts, and dashed ones are repeat orders that haven't been placed yet. The block is how long the ship should need.
 
-A ship that stays longer costs $8 an hour. Tap its berth, on the map or by name on the timetable, and choose "Send away now" to get rid of it: a ship that brought cargo takes the rest away, and one collecting a contract leaves with what it has. After 2 days of overstaying, it leaves by itself.
+A ship that stays longer costs $8 an hour. Click its berth, on the map or by name on the timetable, and choose "Send away now" to get rid of it: a ship that brought cargo takes the rest away, and one collecting a contract leaves with what it has. After 2 days of overstaying, it leaves by itself.
 
 ## Stock and the local market
 
-![Stock](images/v0.6.0/stock.png)
+![Stock](images/roads/stock.png)
 
-The row below the map shows how much of each good is in the port, and beside the lock, how much of it your contracts need. Tap it to open Stock, which also lists what is still missing, what is coming, and every recipe. Factories under Build show their recipe too.
+The row at the top shows how much of each good is in the port, and beside the lock, how much of it your contracts need. Click it to open Stock, which also lists what is still missing, what is coming, and every recipe. Factories under Build show their recipe too.
 
 Trucks sell everything ticked, apart from what your contracts need. Two numbers for each good set how much you hold:
 
@@ -134,7 +183,7 @@ Under $500, the bank lends $1,000. A quarter of what you earn goes to paying bac
 
 ## Reserving yards
 
-Choose "Reserve yards" under Build, pick the goods, then tap the yards to keep for them. You can also tap a single yard and use "Keep for". Reserved yards show a faint icon and fill before the shared ones. Anything else already inside stays until it is used.
+Choose "Reserve yards" under Build, pick the goods, then click the yards to keep for them. You can also click a single yard and use "Keep for". Reserved yards show a faint icon and fill before the shared ones. Anything else already inside stays until it is used.
 
 ## Buildings
 
@@ -142,30 +191,28 @@ Choose "Reserve yards" under Build, pick the goods, then tap the yards to keep f
 | --- | --- | --- | --- | --- |
 | Berth | $1,800 | $10 | Against the quay | Room for one ship and up to 4 cranes |
 | Crane | $700 | $6 | Quay edge, below a berth | Lifts boxes between ship and quay, with room for 3 waiting |
-| Yard | $120 | $1 | Between quay and road | Stores 4 boxes |
-| Timber shed | $800 | $4 | Between quay and road | Stores 32 logs or lumber |
-| Cold store | $1,100 | $16 | Between quay and road | Stores 24 fish or sushi, which last twice as long. Needs 3 trust |
-| Truck bay | $500 | $4 | Beside the road | Sells to the local market |
-| Sawmill | $800 | $8 | Between quay and road | Logs into lumber |
-| Sushi kitchen | $1,400 | $12 | Between quay and road | Rice and fish into sushi |
-| Workshop | $2,200 | $16 | Between quay and road | Lumber and steel into furniture. Needs 6 trust |
-| Mover depot | $250 | $1 | Between quay and road | Room for 4 movers |
-| Loading block | $300 | $2 | Directly below a crane | Holds 4 boxes for the next ship out |
-| Office | $700 | $6 | Between quay and road | Lets you hold one more contract. 3 at most |
-| Buying office | $1,500 | $12 | Between quay and road | Orders cargo for you. Needs 8 trust. 1 at most |
-| Contract booker | $3,000 | $20 | Between quay and road | Takes contracts for one product, with a berth to itself. Needs 12 trust |
+| Yard | $120 | $1 | On land | Stores 4 boxes |
+| Timber shed | $800 | $4 | On land | Stores 32 logs or lumber |
+| Cold store | $1,100 | $16 | On land | Stores 24 fish or sushi, which last twice as long. Needs 3 trust |
+| Truck bay | $500 | $4 | Beside the town road | Sells to the local market |
+| Sawmill | $800 | $8 | On land | Logs into lumber |
+| Sushi kitchen | $1,400 | $12 | On land | Rice and fish into sushi |
+| Workshop | $2,200 | $16 | On land | Lumber and steel into furniture. Needs 6 trust |
+| Mover depot | $250 | $1 | On land | Room for 4 movers |
+| Loading block | $300 | $2 | On the quay, beside a crane | Holds 4 boxes for the next ship out |
+| Office | $700 | $6 | On land | Lets you hold one more contract. 3 at most |
+| Buying office | $1,500 | $12 | On land | Orders cargo for you. Needs 8 trust. 1 at most |
+| Contract booker | $3,000 | $20 | On land | Takes contracts for one product, with a berth to itself. Needs 12 trust |
 
-Short trips matter, as movers drive to every box. Tap a building to see what it is doing or why it has stopped, to pause a factory, or to remove it for half its price.
+Short trips and clear roads matter, as movers drive to every box. Click a building to see what it is doing or why it has stopped, to pause a factory, or to remove it for half its price.
 
-"Between quay and road" includes the row beside the road.
-
-![Build](images/v0.7.0/build.png)
+![Build](images/roads/build.png)
 
 ## Upgrades
 
-![Choosing an upgrade](images/v0.6.0/upgrade.png)
+![Choosing an upgrade](images/roads/upgrade.png)
 
-Most buildings can have one of two upgrades, for good. Tap a building and choose "Upgrade", or pick "Upgrade" under Build and then tap one. A gold corner marks the ones you have upgraded. After upgrading a yard, tap others to give them the same.
+Most buildings can have one of two upgrades, for good. Click a building and choose "Upgrade", or pick "Upgrade" under Build and then click one. A gold corner marks the ones you have upgraded. After upgrading a yard, click others to give them the same.
 
 | Building | Upgrade | Cost | Per day | What it does |
 | --- | --- | --- | --- | --- |
@@ -188,13 +235,18 @@ Most buildings can have one of two upgrades, for good. Tap a building and choose
 | Office | Agent | $500 | $6 | Brings one more offer to choose from |
 | Office | Better terms | $500 | $6 | New offers allow one more day |
 
-## On a tablet or phone
-
-<img src="images/v0.6.0/phone.png" alt="The game on a phone" width="300">
-
-On a phone, the map stays at the top and the tabs below it hold everything else. "Zoom in" shows the map close up, and the Build tab zooms in by itself. Drag the map to move around.
-
 ## Keys
 
-- Space: pause or play
-- Esc: put down the current building
+| Key | |
+| --- | --- |
+| WASD or arrows | Move the map |
+| H | Go to your port |
+| 1 to 5 | Open or close a panel |
+| T, M | Timetable, minimap |
+| V | Traffic |
+| J | Go to a gridlock |
+| G, O, F, X | Road, one-way, station, remove |
+| R | Turn a station |
+| Space, - and + | Pause or play, slower and faster |
+| Right click or Esc | Put down what you are building |
+| ? | This list |

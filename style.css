@@ -158,3 +158,5 @@ dialog::backdrop{background:#22292b80}
 dialog h2{margin:0}
 #buyer select{flex:none;width:auto}
 #movers .actions{flex-wrap:wrap}#movers .actions button{flex:1 0 auto}
+header .on{background:#fff;color:var(--ink)}
+#inspector .key i{display:inline-block;width:18px;height:8px;border-radius:4px;margin:0 4px 0 10px}

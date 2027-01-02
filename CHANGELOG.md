@@ -6,6 +6,15 @@ Every release is tagged, and has a container image with the same version: `ghcr.
 
 PC only, with its own saves. It may never be released.
 
+### Stage 3: traffic
+
+- Movers take up space. They queue on roads, at junctions and at stations, and never overlap
+- Movers can gridlock. They look for another way for a little over an hour, then stay stuck until you change the roads
+- Gridlock is ringed in red, with arrows showing who is in whose way. J goes to it, and the game slows to 1x
+- Traffic overlay (V) shows where movers are slow or queueing. Point at a road for how long they lose there and why
+- The Movers tab lists the three worst places, and clicking a mover says what holds it up
+- Movers go round recent queues if that is quicker
+
 ### Stage 2: roads and stations
 
 - Movers only drive on roads, and keep to the left. Drag to lay a road (G), and drag along one to make it one-way (O)

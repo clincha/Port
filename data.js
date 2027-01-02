@@ -62,7 +62,7 @@
 
   const RULES = {
     startMoney: 1700, startTrust: 0,
-    speed: 18, lift: 0.45, handle: 0.1, reach: 0.015, roadCost: 10, stationCost: 50, trafficSteps: 5, bayTime: 0.25, bayQueue: 3,
+    speed: 18, lift: 0.45, handle: 0.1, reach: 0.015, roadCost: 10, stationCost: 50, trafficSteps: 5, turnAfter: 0.1, turnUntil: 1.5, driveRound: 0.3, detour: 1, giveUp: 1.3, lockAfter: 3, rethink: 0.5, keepClear: 4, courtesy: 0.4, jamMost: 40, bayTime: 0.25, bayQueue: 3,
     moverCost: 300, moverUpkeep: 4, startMovers: 3, useHours: 120,
     swing: 0.34, calm: 0.18, trendMin: 0.7, trendMax: 1.4, history: 14,
     firstEvent: 40, eventGap: 60, rushPremium: 3.5, rushLife: 18, bargain: 0.55,
