@@ -2,6 +2,28 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.6.0] - 2027-01-02
+
+### Added
+
+- Every offer, contract and collection now forecasts when the goods will be ready, and whether that is in time. Offers also show what they take and what that costs, and warn you if they would hold up another contract
+- Most buildings can have one of two upgrades, such as stacked yards that hold 8 boxes, or a careful workshop that makes more from the same goods
+- Timber shed and cold store, which hold far more than yards in the same space but only take certain goods
+- "Most" in Stock limits how much of a good you hold. Factories stop there and trucks sell the rest
+- Buying office, at 8 trust, which orders cargo when it falls below "Keep"
+
+### Changed
+
+- Build is a tab on every screen, as on tablets
+- Contracts count repeat orders that are still to be placed
+- The time suggested for a collection is a few hours after the goods should be ready
+
+### Fixed
+
+- Any building that goes between the quay and the road can now use the row beside the road
+
+Games from v0.5.4 carry on. The old save is kept too, so going back to v0.5.4 returns to it as it was.
+
 ## [0.5.4] - 2027-01-02
 
 ### Fixed

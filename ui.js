@@ -1,9 +1,8 @@
 {
-  const P = window.PortSim, { GOODS, RECIPES, BUILDINGS, LEVELS, RULES, W, H, QUAY, ROAD } = window.PortData, $ = id => document.getElementById(id);
-  const T = 40, HOURS_PER_SECOND = 0.2, DT = 0.05, SAVE = 'port-5', SLOW = 'port-slow';
+  const P = window.PortSim, { GOODS, RECIPES, BUILDINGS, UPGRADES, LEVELS, RULES, W, H, QUAY, ROAD } = window.PortData, $ = id => document.getElementById(id);
+  const T = 40, HOURS_PER_SECOND = 0.2, DT = 0.05, SAVE = 'port-6', OLD = 'port-5', SLOW = 'port-slow';
   const BACK = 12, AHEAD = 156, VIEW = BACK + AHEAD;
   const canvas = $('map'), g = canvas.getContext('2d'), main = document.querySelector('main');
-  const tabbed = matchMedia('(pointer: coarse), (max-width: 1000px)');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // 24 by 24 drawings. A good without one gets a plain box in its colour.
@@ -16,7 +15,7 @@
     steel: '<g stroke="#4b5a66" stroke-width="1.200"><path d="M2 4h20v4h-7.500v8H22v4H2v-4h7.500V8H2z" fill="#9fb0bd"/></g><path d="M4 5.800h16M4 17.800h16" stroke="#d3dde4" stroke-width="1.400"/>',
     furniture: '<path d="M6 2h12v11H6z" fill="#b0713c" stroke="#6b4020" stroke-width="1.200"/><path d="M9 4.500v6M12 4.500v6M15 4.500v6" stroke="#6b4020" stroke-width="1.300"/><path d="M4 12.500h16v4H4z" fill="#cf8f53" stroke="#6b4020" stroke-width="1.200"/><path d="M6 17v5.500M18 17v5.500" stroke="#6b4020" stroke-width="2.600"/>',
   };
-  const LOOK = { sawmill: ['#8a7a5c', '#a2906f'], kitchen: ['#8c4a43', '#a65d55'], bay: ['#8b9492'], office: ['#7d8a75'], workshop: ['#5f6f52', '#78896a'], depot: ['#59666b'] };
+  const LOOK = { sawmill: ['#8a7a5c', '#a2906f'], kitchen: ['#8c4a43', '#a65d55'], buyer: ['#8a6f95'], bay: ['#8b9492'], office: ['#7d8a75'], workshop: ['#5f6f52', '#78896a'], depot: ['#59666b'] };
   const TYPES = Object.keys(BUILDINGS);
   const WORK = { ships: ['Ships', 'loading and unloading'], factories: ['Factories', 'bringing goods and taking away what is made'], trucks: ['Trucks', 'selling to the local market'] };
 
@@ -33,11 +32,11 @@
   const LOCK = '<svg class="lock" viewBox="0 0 12 14" aria-hidden="true"><path d="M3 6V4a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.800"/><rect x="1" y="6" width="10" height="8" rx="1.500" fill="currentColor"/></svg>';
   const list = (o, times = 1) => Object.entries(o).map(([k, n]) => some(n * times, k)).join(' + ');
   const sums = o => Object.entries(o).map(([k, n]) => `${n}${icon(k)}`).join(' + ');
-  const recipeIcons = r => `<span class="recipe">${sums(r.in)} = ${sums(r.out)}</span>`;
+  const recipeIcons = (r, gain = 1) => `<span class="recipe">${sums(r.in)} = ${sums(Object.fromEntries(Object.entries(r.out).map(([k, n]) => [k, n * gain])))}</span>`;
 
   let s, port, speed = 0, tool = null, chosen = null, hover = null, notice = null, carry = 0, last = 0, painted = 0, pressing = 0, close = false, sure = { id: null, until: 0 };
   let seen = new Map(), leaving = [];
-  let keepFor = 'log';
+  let keepFor = 'log', upKey = null;
   let draft = { good: 'log', qty: 16, arrival: 0, berth: null, every: 0, auto: true, contract: null };
 
   const berths = () => [...P.of(port, 'berth')].sort((a, b) => a.x - b.x);
@@ -61,7 +60,7 @@
     main.dataset.tab = name;
     zoom();
     for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === name);
-    if (name !== 'build' && tabbed.matches) setTool(null);
+    if (name !== 'build') setTool(null);
   }
   // Phones see the whole port, or close up enough to tap one square.
   function zoom(toggle) {
@@ -79,6 +78,7 @@
     tool = tool === type ? null : type;
     if (tool) chosen = null;
     hover = null;
+    upKey = null;
     for (const b of $('tools').children) b.classList.toggle('on', b.dataset.tool === tool);
   }
 
@@ -87,6 +87,7 @@
   function hint() {
     if (notice && performance.now() < notice.until) return [notice.text, notice.bad];
     if (tool === 'reserve') return [`Tap yards to keep them for ${keepFor ? GOODS[keepFor].name : 'anything'}.`];
+    if (tool === 'upgrade') return [upKey ? `Tap yards to make them ${UPGRADES.yard[upKey].name.toLowerCase()}, ${cash(UPGRADES.yard[upKey].cost)} each.` : 'Tap a building to upgrade it.'];
     if (tool) return [`${BUILDINGS[tool].name}: ${BUILDINGS[tool].zone === 'crane' ? 'tap directly below a crane' : 'tap the map to place it'}. ${BUILDINGS[tool].recipe ? 'Keep it near the yards it uses.' : ''}`];
     for (const o of port.ships) if (o.state === 'working' && s.time > o.arrival + o.slot)
       return [`${cap(GOODS[o.good].name)} ship overstaying at ${berthName(o.berth)} for ${cash(RULES.overstay)} an hour: ${P.shipStatus(s, port, o).toLowerCase()}. Tap the berth to send it away.`, true];
@@ -101,6 +102,7 @@
     if (rush) return [`${rush.customer} needs ${some(rush.qty, rush.good)} in a hurry. See Contracts.`];
     if (port.passing) return [`A passing ship is selling ${some(port.passing.qty, port.passing.good)} cheaply. See Contracts.`];
     if (port.use > 0.85) return ['Your movers are busy almost all the time. Buy more under Movers.'];
+    if (P.freeSlots(port) < P.capacity(port) * 0.08) return ['Your yards are nearly full. Upgrade them, build a store, or set a Most under Stock.'];
     return [''];
   }
 
@@ -109,18 +111,40 @@
   const opened = new Set();
   const step = (state, text, button = '') => ({ state, button, html: `<li class="${state}"><i class="tick"></i><span>${text}</span>${button}</li>` });
 
+  const day = t => `Day ${Math.floor(t / 24) + 1}`;
+  const guesses = new Map();
+  // Forecasts are kept for a second or so, and go stale at different times, as phones notice the work.
+  function forecast(extra) {
+    const key = extra?.id ?? 0, old = guesses.get(key);
+    if (old && performance.now() < old.until && s.contracts.every(c => old.all.has(c.id))) return old.all;
+    const all = P.forecast(s, port, extra ? [extra] : []);
+    guesses.set(key, { all, until: performance.now() + 800 + key % 5 * 300 });
+    return all;
+  }
+  const good = text => `<span class="ok">${text}</span>`, bad = text => `<span class="bad">${text}</span>`;
+
+  // Will the goods be there in time, going by what is here, ordered and being made?
+  function outlook(p, all) {
+    const { contract: c, shipBy } = p, f = all.get(c.id);
+    if (p.ready >= c.qty) return good('Ready now');
+    const lacking = p.steps.find(i => i.kind === 'make' && !i.plants);
+    if (lacking) return bad(`Needs a ${BUILDINGS[lacking.builder].name.toLowerCase()}`);
+    if (f.readyAt != null) return f.readyAt <= shipBy ? good(`Ready by ${day(f.readyAt)}, ${span(shipBy - f.readyAt)} to spare`) : bad(`Ready ${day(f.readyAt)}, ${span(f.readyAt - shipBy)} too late`);
+    const have = f.at(shipBy), short = p.inputs.filter(i => i.short), orderBy = Math.min(...short.map(i => i.orderBy));
+    const covered = `${have} of ${c.qty} covered`;
+    if (!short.length) return bad(`${covered} by the deadline`);
+    return orderBy < s.time ? bad(`${covered}, too late to order the rest`) : `${covered}. Order the rest by ${day(orderBy)}`;
+  }
+
   // What a contract with nothing left to arrange is waiting for.
   function progress(p, loaded) {
-    const { contract: c, ship } = p, late = s.time > c.due;
+    const { contract: c, ship } = p, late = s.time > c.due, f = forecast().get(c.id);
     if (ship.state === 'working') return `Loading at ${berthName(ship.berth)}, ${loaded} of ${c.qty} on board`;
     if (ship.state === 'waiting') return 'Ship waiting for its berth';
-    const comes = `ship due ${when(ship.arrival)}`;
-    if (!late && ship.arrival > p.shipBy) return `<span class="bad">May be late: ${comes}</span>`;
-    if (p.ready >= c.qty) return `Ready, ${comes}`;
-    const inputs = p.inputs.filter(i => i.coming).map(i => Math.min(...port.ships.filter(o => o.kind === 'in' && o.good === i.good).map(o => o.arrival + o.slot)));
-    if (Math.max(s.time, ...inputs) + p.make > ship.arrival + ship.slot) return `<span class="bad">Goods may not be ready: ${comes}</span>`;
-    const coming = p.inputs.filter(i => i.coming).map(i => GOODS[i.good].name);
-    return `${coming.length ? `${cap(coming.join(' and '))} on the way` : `${p.ready} of ${c.qty} made`}, ${comes}`;
+    const comes = `ship due ${when(ship.arrival)}`, leaves = ship.arrival + ship.slot;
+    if (!late && ship.arrival > p.shipBy) return bad(`May be late: ${comes}`);
+    if (f.at(ship.arrival) < c.qty && !(f.readyAt > ship.arrival && f.readyAt <= leaves)) return bad(`Only ${f.at(Math.min(leaves, f.spoilsAt ?? leaves))} of ${c.qty} ready in time: ${comes}`);
+    return `${p.ready >= c.qty ? 'Ready' : `Ready by ${day(f.readyAt)}`}, ${comes}`;
   }
 
   function contractCard(p) {
@@ -138,7 +162,7 @@
       if (i.short) {
         const tooLate = s.time > i.orderBy, price = P.orderCost(port, i.good, i.short);
         steps.push(step(tooLate ? 'urgent' : 'todo', `Order ${some(i.short, i.good)}<br>${s.money < price ? `<span class="bad">Costs ${cash(price)}. Sell stock or borrow first</span>` : tooLate ? '<span class="bad">This is now too late for the deadline</span>' : `<span class="soft">by ${when(i.orderBy)}</span>`}`, `<button data-order="${i.good}" data-need="${i.short}" data-by="${i.arriveBy}" data-for="${c.id}">Order</button>`));
-      } else if (i.coming) steps.push(step('going', `${cap(GOODS[i.good].name)} on the way<br><span class="soft">${some(next.left, i.good)}, ${next.state === 'sailing' ? 'due ' + when(next.arrival) : 'here now'}</span>`));
+      } else if (i.coming || i.repeat) steps.push(step('going', `${cap(GOODS[i.good].name)} on the way<br><span class="soft">${[i.coming ? `${some(next.left, i.good)}, ${next.state === 'sailing' ? 'due ' + when(next.arrival) : 'here now'}` : '', i.repeat ? `${i.repeat} from repeat orders` : ''].filter(Boolean).join('. ')}</span>`));
       else hand.push(GOODS[i.good].name);
     }
     if (hand.length) steps.unshift(step('done', `${cap(hand.join(', '))} in hand`));
@@ -150,20 +174,22 @@
     } else steps.push(step('going', p.ship.state === 'sailing' ? `Ship to collect it<br><span class="soft">due ${when(p.ship.arrival)}</span>` : `Loading at ${berthName(p.ship.berth)}<br><span class="soft">${loaded} of ${c.qty} on board</span>`));
     const open = opened.has(c.id), jobs = steps.filter(o => o.button && !(o.optional || p.finished >= c.qty && o.yards)), rank = o => o.yards ? 2 : o.state === 'urgent' ? 0 : o.booking ? 3 : 1, [next] = [...jobs].sort((a, b) => rank(a) - rank(b));
     const left = late ? `<span class="bad">Late by ${span(s.time - c.due)}</span>` : `Due in ${span(c.due - s.time)}`;
-    const brief = next ? `${left}${c.rush ? ', rush job' : ''}${jobs.length > 1 ? `, ${jobs.length} things to do` : ''}` : `${late ? `${left}. ` : ''}${progress(p, loaded)}`;
-    const full = `<div>${c.customer}${c.rush ? ', rush job' : c.rounds ? `, delivery ${c.round} of ${c.rounds}` : ''}<br><span class="${late ? 'bad' : ''}">${late ? `Late: was due ${due(c.due)}. Pays 10% less each day.` : `Due ${due(c.due)}`}</span></div>
+    const brief = next ? `${left}${c.rush ? ', rush job' : ''}. ${outlook(p, forecast())}` : `${late ? `${left}. ` : ''}${progress(p, loaded)}`;
+    const full = `<div>${c.customer}${c.rush ? ', rush job' : c.rounds ? `, delivery ${c.round} of ${c.rounds}` : ''}<br><span class="${late ? 'bad' : ''}">${late ? `Late: was due ${due(c.due)}. Pays 10% less each day.` : `Due ${due(c.due)}`}</span><br>${outlook(p, forecast())}</div>
       <div class="bar"><i style="width:${p.finished / c.qty * 100}%"></i><i style="width:${p.ready / c.qty * 100}%"></i></div><ol>${steps.map(o => o.html).join('')}</ol>`;
     return { waiting: !next, html: `<div class="card deal ${c.rush ? 'rush' : ''} ${next ? '' : 'set'}"><button class="head" data-fold="${c.id}" aria-expanded="${open}"><span class="line"><b>${icon(c.good)} ${some(c.qty, c.good)}</b><b>${cash(c.pay)}</b></span>${open ? '' : `<span class="brief">${brief}</span>`}</button>
       ${open ? full : next ? `<ol>${next.html}</ol>` : ''}</div>` };
   }
 
-  const unclaimed = good => Math.max(0, P.stock(port, good) - P.saved(s, port, good));
   function offerCard(o, full) {
-    const cost = Math.round(P.costToMake(port, o.good, o.qty) / 10) * 10, level = P.levelOf(s, o.customer), spare = unclaimed(o.good), recipe = P.makes(o.good);
-    const soon = spare + Math.min(...Object.entries(recipe.in).map(([k, per]) => Math.floor((unclaimed(k) + P.onTheWay(port, k)) / per))) * recipe.out[o.good];
+    const cost = Math.round(P.costToMake(port, o.good, o.qty) / 10) * 10, level = P.levelOf(s, o.customer), recipe = P.makes(o.good);
+    const deal = { id: o.id, good: o.good, qty: o.qty, pay: o.pay, customer: o.customer, port: port.id, due: P.dueOf(s, o) }, all = forecast(deal), others = P.plans(s, port, [deal]);
+    const held = others.find(p => p.id !== o.id && forecast().get(p.id)?.readyAt <= p.shipBy && !(all.get(p.id).readyAt <= p.shipBy));
     const notes = [o.rush ? `<b class="hurry">Rush job: ${span(o.hours)} to deliver</b>` : `${plural(o.days, 'day')} to deliver, ${cash(o.pay / o.qty)} each`];
-    if (o.rush) notes.push(`You have ${spare} spare. ${soon < o.qty ? '<span class="bad">New cargo may not get here in time.</span> ' : ''}Offer ends in ${span(o.expires - s.time)}. Needs no slot`);
-    else notes.push(`Takes ${list(recipe.in, Math.ceil(o.qty / recipe.out[o.good]))}`, `<span class="${cost > s.money ? 'bad' : ''}">About ${cash(cost)} of cargo</span>`);
+    notes.push(`Takes ${list(recipe.in, Math.ceil(o.qty / recipe.out[o.good]))}${o.rush ? '' : `, <span class="${cost > s.money ? 'bad' : ''}">about ${cash(cost)}</span>`}`);
+    notes.push(outlook(others.find(p => p.id === o.id), all));
+    if (held) notes.push(bad(`Would hold up your ${some(held.contract.qty, held.contract.good)}`));
+    if (o.rush) notes.push(`Offer ends in ${span(o.expires - s.time)}. Needs no slot`);
     if (o.rounds) notes.push(`${o.rounds} deliveries, ${span(o.every)} apart, then a ${cash(Math.round(o.pay * o.rounds * RULES.dealBonus / 10) * 10)} bonus`);
     const blocked = full && !o.rush;
     return `<div class="card ${o.rush ? 'rush' : ''}"><div class="line"><b>${icon(o.good)} ${some(o.qty, o.good)}</b><b>${cash(o.pay)}${o.rounds ? ' each time' : ''}</b></div>
@@ -214,7 +240,7 @@
   function openCollection(id) {
     const c = s.contracts.find(o => o.id === +id), p = P.plan(s, port, c);
     const arriving = Math.max(0, ...p.inputs.flatMap(i => port.ships.filter(o => o.kind === 'in' && o.good === i.good && i.coming).map(o => o.arrival + o.slot)));
-    const ready = Math.max(s.time + RULES.collectLead, arriving + 1, (arriving || s.time) + p.make);
+    const f = forecast().get(c.id), ready = Math.max(s.time + RULES.collectLead, p.ready >= c.qty ? 0 : f.readyAt != null ? f.readyAt + 4 : (arriving || s.time) + p.make + 1);
     draft = { ...draft, contract: c.id, every: 0, auto: false, ...bestBerth(ready, c.qty) };
     setTab('ships');
   }
@@ -253,7 +279,8 @@
     notes.push(`It needs about ${span(slot)} at the berth.`);
     const free = Math.max(0, P.roomFor(port, draft.good));
     if (c) {
-      const p = P.plan(s, port, c);
+      const p = P.plan(s, port, c), f = forecast().get(c.id), then = f.at(draft.arrival);
+      notes.push(then >= c.qty ? good(`All ${some(c.qty, c.good)} should be ready.`) : f.readyAt > draft.arrival && f.readyAt <= draft.arrival + slot ? `${then} of ${c.qty} should be ready when it arrives, and the rest while it loads.` : bad(`Only ${then} of ${c.qty} should be ready when it arrives.`));
       if (draft.arrival > p.shipBy) notes.push(`<span class="bad">It would leave after the deadline, ${due(c.due)}.</span>`);
     } else {
       const made = Object.values(RECIPES).find(r => r.in[draft.good]);
@@ -291,7 +318,7 @@
 
   function drawBerths() {
     const list = berths(), rows = $('rows');
-    main.style.setProperty('--rows', Math.max(tabbed.matches ? 4 : 3, list.length));
+    main.style.setProperty('--rows', Math.max(4, list.length));
     if (rows.dataset.key !== list.map(b => b.id).join()) {
       rows.dataset.key = list.map(b => b.id).join();
       rows.innerHTML = list.map((b, i) => `<div class="berth"><button class="who" data-show="${b.id}">Berth ${i + 1}</button><div class="track" data-track="${b.id}"></div></div>`).join('');
@@ -352,24 +379,28 @@
     const all = P.tally(s, port), goods = Object.keys(GOODS).filter(k => P.unlocked(s, GOODS[k])), body = $('stock-rows');
     if (body.dataset.key !== goods.join()) {
       body.dataset.key = goods.join();
-      body.innerHTML = goods.map(k => `<tr data-row="${k}"><td><span class="recipe">${icon(k)} ${cap(GOODS[k].name)}</span><small></small></td><td></td><td></td><td></td><td><input type="checkbox" data-sell="${k}" aria-label="Sell ${GOODS[k].name}"></td><td><input type="number" inputmode="numeric" min="0" data-keep="${k}" aria-label="Keep ${GOODS[k].name}"></td></tr>`).join('');
+      body.innerHTML = goods.map(k => `<tr data-row="${k}"><td><span class="recipe">${icon(k)} ${cap(GOODS[k].name)}</span><small></small></td><td></td><td></td><td><input type="checkbox" data-sell="${k}" aria-label="Sell ${GOODS[k].name}"></td><td><input type="number" inputmode="numeric" min="0" data-keep="${k}" aria-label="Keep at least this many ${GOODS[k].name}"></td><td><input type="number" inputmode="numeric" min="0" placeholder="Any" data-most="${k}" aria-label="Have at most this many ${GOODS[k].name}"></td></tr>`).join('');
     }
     goods.forEach((k, i) => {
       const cells = body.children[i].children, t = P.trade(port, k), { have, reserved, need } = all[k];
       const oldest = GOODS[k].fresh && Math.min(...port.buildings.flatMap(b => (b.boxes || []).filter(o => o.good === k).map(o => o.born + GOODS[k].fresh - s.time)));
-      cells[0].lastChild.textContent = [need ? `needs ${need} more` : '', Number.isFinite(oldest) ? `oldest spoils in ${span(oldest)}` : ''].filter(Boolean).join(', ');
+      const coming = P.onTheWay(port, k) + P.madeBy(port, k);
+      cells[0].lastChild.textContent = [coming ? `${coming} coming` : '', need ? `needs ${need} more` : '', Number.isFinite(oldest) ? `oldest spoils in ${span(oldest)}` : ''].filter(Boolean).join(', ');
       put(cells[1], `${have}${reserved ? `<small class="held">${LOCK} ${reserved}</small>` : ''}`);
-      cells[2].textContent = P.onTheWay(port, k) + P.madeBy(port, k) || '';
-      put(cells[3], `<span class="${t.level < 0.9 ? 'bad' : ''}">$${P.price(port, k).toFixed(1)}</span>${spark(t.past)}`);
-      cells[4].firstChild.checked = t.sell;
-      if (document.activeElement !== cells[5].firstChild) cells[5].firstChild.value = t.keep;
+      put(cells[2], `<span class="${t.level < 0.9 ? 'bad' : ''}">$${P.price(port, k).toFixed(1)}</span>${spark(t.past)}`);
+      cells[3].firstChild.checked = t.sell;
+      if (document.activeElement !== cells[4].firstChild) cells[4].firstChild.value = t.keep;
+      if (document.activeElement !== cells[5].firstChild) cells[5].firstChild.value = t.most ?? '';
     });
     drawRecipes();
+    const buyer = BUILDINGS.buyer;
+    put($('buyer'), P.of(port, 'buyer').length ? `<div class="card line"><span>Your buying office orders logs, rice, fish and steel when what is here and coming falls below Keep.</span><select id="buyer-berth" aria-label="Berth for the buying office"><option value="">Any berth</option>${berths().map((b, i) => `<option value="${b.id}" ${b.id === port.buyerBerth ? 'selected' : ''}>Berth ${i + 1}</option>`).join('')}</select></div>`
+      : `<div class="card slotcard line"><span>Want cargo ordered for you?<br><span class="soft">A buying office orders what you choose to keep. ${cash(buyer.cost)}</span></span>${P.unlocked(s, buyer) ? '<button data-build="buyer">Build</button>' : `<span class="soft">Needs ${buyer.trust} trust</span>`}</div>`);
     put($('bank'), `<h2>Bank</h2><p>${s.loan > 0 ? `You owe ${cash(s.loan)}. A quarter of what you earn goes towards it.` : `If you fall below ${cash(RULES.loan / 2)}, the bank lends ${cash(RULES.loan)} and takes back ${cash(RULES.loanRepay)} from what you earn.`}</p><button data-borrow ${s.money < RULES.loan / 2 ? '' : 'disabled'}>Borrow ${cash(RULES.loan)}</button>`);
   }
 
   function drawTools() {
-    put($('tools'), TYPES.map(t => `<button data-tool="${t}" title="${BUILDINGS[t].blurb}. ${cash(BUILDINGS[t].upkeep)} a day to run" ${P.unlocked(s, BUILDINGS[t]) ? '' : 'disabled'} class="${t === tool ? 'on' : ''} ${s.money < BUILDINGS[t].cost ? 'poor' : ''}">${BUILDINGS[t].name}<small>${P.unlocked(s, BUILDINGS[t]) ? cash(BUILDINGS[t].cost) : `Needs ${BUILDINGS[t].trust} trust`}${BUILDINGS[t].recipe ? ` ${recipeIcons(RECIPES[BUILDINGS[t].recipe])}` : ''}</small></button>`).join('') + `<button data-tool="reserve" class="${tool === 'reserve' ? 'on' : ''}">Reserve yards<small>keep for one good</small></button>`);
+    put($('tools'), TYPES.map(t => `<button data-tool="${t}" title="${BUILDINGS[t].blurb}. ${cash(BUILDINGS[t].upkeep)} a day to run" ${P.unlocked(s, BUILDINGS[t]) ? '' : 'disabled'} class="${t === tool ? 'on' : ''} ${s.money < BUILDINGS[t].cost ? 'poor' : ''}">${BUILDINGS[t].name}<small>${P.unlocked(s, BUILDINGS[t]) ? cash(BUILDINGS[t].cost) : `Needs ${BUILDINGS[t].trust} trust`}${BUILDINGS[t].recipe ? ` ${recipeIcons(RECIPES[BUILDINGS[t].recipe])}` : ''}</small></button>`).join('') + `<button data-tool="reserve" class="${tool === 'reserve' ? 'on' : ''}">Reserve yards<small>keep for one good</small></button><button data-tool="upgrade" class="${tool === 'upgrade' ? 'on' : ''}">Upgrade<small>one for each building</small></button>`);
   }
   const choices = (chosen, id) => `<select id="${id}" aria-label="Keep for"><option value="">Anything</option>${Object.keys(GOODS).filter(k => P.unlocked(s, GOODS[k])).map(k => `<option value="${k}" ${k === chosen ? 'selected' : ''}>${cap(GOODS[k].name)}</option>`).join('')}</select>`;
 
@@ -380,15 +411,23 @@
   }
   function drawInspector() {
     if (tool === 'reserve') return put($('inspector'), `<span>Keep yards for</span>${choices(keepFor, 'keep-tool')}<button data-drop>Done</button>`);
+    if (tool === 'upgrade') return put($('inspector'), `<span>${upKey ? UPGRADES.yard[upKey].blurb : 'Each building can have one upgrade, for good'}.</span><button data-drop>Done</button>`);
     if (tool) return put($('inspector'), `<span><b>${BUILDINGS[tool].name}</b>: ${BUILDINGS[tool].recipe ? recipeIcons(RECIPES[BUILDINGS[tool].recipe]) : BUILDINGS[tool].blurb}. ${cash(BUILDINGS[tool].cost)} to build, ${cash(BUILDINGS[tool].upkeep)} a day.</span><button data-drop>Done</button>`);
     const b = P.byId(port, chosen);
     if (!b) return put($('inspector'), `<span class="soft">Tap a building to see what it is doing. ${LOCK} is reserved for contracts.</span>`);
     const spec = BUILDINGS[b.type], recipe = RECIPES[spec.recipe];
     const inside = o => Object.entries(o).filter(([, n]) => n).map(([k, n]) => some(n, k)).join(', ');
     const berth = b.type === 'berth' && berthDetail(b);
-    const text = b.boxes ? contents(b.boxes) + (b.closing ? '. Being removed' : '') : recipe ? `${recipeIcons(recipe)}. ${P.status(s, port, b)}. ${inside(b.input) ? `Holds ${inside(b.input)}. ` : ''}${inside(b.output) ? `${inside(b.output)} to go out. ` : ''}` : berth ? berth.text : P.status(s, port, b) || spec.blurb;
+    const up = UPGRADES[b.type]?.[b.up], text = b.boxes ? contents(b.boxes) + (b.closing ? '. Being removed' : '') : recipe ? `${recipeIcons(recipe, up?.yield)}. ${P.status(s, port, b)}. ${inside(b.input) ? `Holds ${inside(b.input)}. ` : ''}${inside(b.output) ? `${inside(b.output)} to go out. ` : ''}` : berth ? berth.text : P.status(s, port, b) || spec.blurb;
     const asking = sure.id === b.id && performance.now() < sure.until;
-    put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>${text ? ': ' + text : ''}</span>${b.type === 'yard' ? `<span>Keep for</span>${choices(b.only, 'keep-yard')}` : ''}${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}${berth?.button || ''}${berth?.button ? '' : `<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`}`);
+    put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>${up ? ` (${up.name.toLowerCase()})` : ''}${text ? ': ' + text : ''}</span>${b.type === 'yard' ? `<span class="wide">Keep for</span>${choices(b.only, 'keep-yard')}` : ''}${UPGRADES[b.type] && !up && !b.closing ? '<button data-improve>Upgrade</button>' : ''}${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}${berth?.button || ''}${berth?.button ? '' : `<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`}`);
+  }
+
+  function askUpgrade(id) {
+    const b = P.byId(port, id), options = UPGRADES[b.type];
+    $('upgrade').dataset.id = id;
+    $('upgrade').innerHTML = `<h2>Upgrade this ${BUILDINGS[b.type].name.toLowerCase()}</h2><p class="soft">It can have one of these, for good.</p>${Object.entries(options).map(([k, o]) => `<div class="card line"><span><b>${o.name}</b><br>${o.blurb}<br><span class="soft">${cash(o.cost)}, then ${cash(o.upkeep)} more a day</span></span><button class="primary" data-pick="${k}" ${s.money < o.cost ? 'disabled' : ''}>${s.money < o.cost ? 'Too dear' : 'Choose'}</button></div>`).join('')}${b.type === 'yard' ? '<p class="soft">After choosing, tap other yards to give them the same.</p>' : ''}<button data-shut>Cancel</button>`;
+    $('upgrade').showModal();
   }
 
   function drawPanels() {
@@ -448,6 +487,9 @@
     for (let i = 0; i < aboard; i++) goods(ship.good, l + 24 + Math.floor(i / rows) * (size + 1), top + 7 + (i % rows) * (size + 1), size);
   }
 
+  // A gold corner marks an upgraded building.
+  const star = (x, y) => { g.beginPath(); g.moveTo(x - 11, y); g.lineTo(x, y); g.lineTo(x, y + 11); g.fillStyle = '#d49a1f'; g.fill(); };
+
   function drawFactory(b, x, y) {
     const [dark, light] = LOOK[b.type] || ['#6d7f86', '#84979e'], recipe = RECIPES[BUILDINGS[b.type].recipe], w = P.width(b.type) * T, h = P.height(b.type) * T;
     box(x + 2, y + 2, w - 4, h - 4, 2, '#0000002e');
@@ -486,16 +528,22 @@
       const x = b.x * T, y = b.y * T;
       g.globalAlpha = b.closing ? 0.45 : 1;
       if (b.type === 'berth') { box(x + 2, y + 5, 156, 73, 2, '#426f7c'); text(`Berth ${berths().indexOf(b) + 1}`, x + 150, y + 24, '#b9d2d8', 14, 600, 'right'); }
-      else if (b.boxes && b.type !== 'crane') {
-        box(x + 1, y + 1, 38, 38, 1, b.type === 'yard' ? '#f4f2ea' : '#e6d6b2');
+      else if (BUILDINGS[b.type].holds) {
+        box(x + 1, y + 1, 78, 78, 2, b.type === 'cold' ? '#a9c9d6' : '#c9ad7f'); box(x + 5, y + 5, 70, 70, 1, b.type === 'cold' ? '#dcebf1' : '#eadcc0');
+        b.boxes.forEach((o, i) => goods(o.good, x + 7 + i % 6 * 11, y + 8 + Math.floor(i / 6) * 11, 11));
+      } else if (b.boxes && b.type !== 'crane') {
+        const many = P.slotsOf(b) > 4;
+        box(x + 1, y + 1, 38, 38, 1, b.type !== 'yard' ? '#e6d6b2' : b.up === 'chilled' ? '#dcebf1' : '#f4f2ea');
         if (b.only) { g.globalAlpha *= 0.28; goods(b.only, x + 7, y + 7, 26); g.globalAlpha = b.closing ? 0.45 : 1; box(x + 1, y + 36, 38, 3, 0, '#1f5f70'); }
-        b.boxes.forEach((o, i) => goods(o.good, x + 3 + (i % 2) * 18, y + 3 + Math.floor(i / 2) * 18, 16));
+        b.boxes.forEach((o, i) => many ? goods(o.good, x + 3 + i % 3 * 12, y + 3 + Math.floor(i / 3) * 12, 11) : goods(o.good, x + 3 + (i % 2) * 18, y + 3 + Math.floor(i / 2) * 18, 16));
       } else if (RECIPES[BUILDINGS[b.type].recipe]) drawFactory(b, x, y);
       else if (b.type !== 'crane') {
         box(x + 2, y + 2, 36, 36, 2, LOOK[b.type]?.[0] || '#8b9492');
         if (b.type === 'office') for (let i = 0; i < 9; i++) box(x + 8 + i % 3 * 9, y + 8 + Math.floor(i / 3) * 9, 6, 6, 1, '#e9e6dc');
+        if (b.type === 'buyer') { box(x + 9, y + 8, 22, 24, 1, '#f4f2ea'); for (let i = 0; i < 4; i++) box(x + 12, y + 12 + i * 5, 16, 2, 0, '#8a6f95'); }
         if (b.type === 'bay') { box(x + 4, y + 47, 22, 17, 1, '#f4f2ea'); box(x + 27, y + 49, 9, 13, 2, '#8c4a43'); }
       }
+      if (b.up && b.type !== 'crane') star(x + P.width(b.type) * T - 2, y + (b.type === 'berth' ? 7 : 2));
       g.globalAlpha = 1;
     }
 
@@ -518,7 +566,8 @@
       const x = b.x * T, y = b.y * T;
       g.globalAlpha = b.closing ? 0.45 : 1;
       box(x + 2, y + 2, 36, 36, 1, '#adaba0'); box(x + 6, y + 2, 28, 10, 2, '#b98a3a'); box(x + 17, y - 38, 6, 46, 1, '#b98a3a'); box(x + 12, y - 40, 16, 5, 1, '#7d5b20');
-      b.boxes.forEach((o, i) => goods(o.good, x + 2 + i % 3 * 12, y + 26 - Math.floor(i / 3) * 13, 12));
+      b.boxes.forEach((o, i) => b.boxes.length > 6 ? goods(o.good, x + 2 + i % 4 * 9, y + 29 - Math.floor(i / 4) * 9, 9) : goods(o.good, x + 2 + i % 3 * 12, y + 26 - Math.floor(i / 3) * 13, 12));
+      if (b.up) star(x + 38, y + 2);
       const ship = b.work > 0 && port.ships.find(o => o.state === 'working' && P.cranesAt(port, P.byId(port, o.berth)).includes(b));
       if (ship) goods(ship.good, x + 12, y - 36 + 48 * (ship.kind === 'in' ? b.work : 1 - b.work), 16);
       g.globalAlpha = 1;
@@ -558,6 +607,13 @@
   canvas.addEventListener('click', e => {
     const p = tile(e);
     if (tool === 'reserve') { const b = under(p); return attempt(b ? P.reserve(port, b.id, b.only === keepFor ? null : keepFor) : 'Tap a yard'); }
+    if (tool === 'upgrade') {
+      const b = under(p);
+      if (!b || !UPGRADES[b.type]) return attempt(b ? 'That has no upgrades' : 'Tap a building');
+      if (upKey && b.type === 'yard') return attempt(P.upgrade(s, port, b.id, upKey));
+      if (b.up) return attempt(`It already has ${UPGRADES[b.type][b.up].name.toLowerCase()}`);
+      return askUpgrade(b.id);
+    }
     if (tool) return attempt(P.build(s, port, tool, p.x, p.y));
     chosen = under(p)?.id ?? null;
   });
@@ -568,9 +624,19 @@
     tool: v => setTool(v),
     zoom: () => zoom(true),
     drop: () => setTool(null),
+    improve: () => askUpgrade(chosen),
+    shut: () => $('upgrade').close(),
+    pick: v => {
+      const b = P.byId(port, +$('upgrade').dataset.id);
+      $('upgrade').close();
+      if (!b || !attempt(P.upgrade(s, port, b.id, v), `${BUILDINGS[b.type].name} upgraded: ${UPGRADES[b.type][v].name.toLowerCase()}.`) || b.type !== 'yard') return;
+      setTab('build');
+      if (tool !== 'upgrade') setTool('upgrade');
+      upKey = v;
+    },
     fold: v => { if (!opened.delete(+v)) opened.add(+v); },
     show: v => { setTool(null); chosen = +v; },
-    build: v => { setTab(tabbed.matches ? 'build' : main.dataset.tab); if (tool !== v) setTool(v); },
+    build: v => { setTab('build'); if (tool !== v) setTool(v); },
     accept: v => attempt(P.acceptContract(s, port, +v)),
     order: (v, d) => startOrder(v, +d.need, +d.by, +d.for),
     collect: v => openCollection(v),
@@ -590,6 +656,7 @@
   };
   document.addEventListener('click', e => {
     painted = 0;
+    guesses.clear();
     const button = e.target.closest('button');
     if (button) for (const [k, v] of Object.entries(button.dataset)) ACTIONS[k]?.(v, button.dataset);
     const track = e.target.closest('[data-track]');
@@ -627,13 +694,15 @@
     if (s.contracts.length) setTab('contracts');
   });
   $('stock-rows').addEventListener('input', e => {
-    const { sell, keep } = e.target.dataset;
+    const { sell, keep, most } = e.target.dataset;
+    if (most) P.trade(port, most).most = e.target.value === '' ? null : Math.max(0, Math.round(+e.target.value) || 0);
     if (sell) P.trade(port, sell).sell = e.target.checked;
     if (keep) P.trade(port, keep).keep = Math.max(0, Math.round(+e.target.value) || 0);
     save();
   });
   $('slow').addEventListener('change', () => { try { localStorage.setItem(SLOW, $('slow').checked ? 1 : 0); } catch {} });
   try { $('slow').checked = localStorage.getItem(SLOW) !== '0'; } catch {}
+  $('buyer').addEventListener('change', e => { e.target.blur(); port.buyerBerth = +e.target.value || null; painted = pressing = 0; save(); });
   $('restart').addEventListener('click', () => {
     if (!confirmed('restart')) return;
     seen.clear(); leaving = []; notice = null; chosen = null;
@@ -644,7 +713,6 @@
     if (e.key === 'Escape') { setTool(null); chosen = null; }
     if (e.key === ' ' && !e.target.closest('button, input, select')) { e.preventDefault(); setSpeed(speed ? 0 : 1); }
   });
-  tabbed.addEventListener('change', () => { if (!tabbed.matches && main.dataset.tab === 'build') setTab('contracts'); });
   addEventListener('pagehide', save);
   setInterval(save, 3000);
 
@@ -663,6 +731,7 @@
       if (e.type === 'bonus') say(`${e.customer} paid a ${cash(e.pay)} bonus for the finished deal.`);
       if (e.type === 'spoiled') spoiled[e.good] = (spoiled[e.good] || 0) + 1;
       if (e.type === 'refused') say(`You could not pay for the repeat order of ${some(e.qty, e.good)}, so it was skipped.`, true);
+      if (e.type === 'broke') say(`Your buying office could not pay for ${some(e.qty, e.good)}.`, true);
       if (e.type === 'unloaded') say(`${cap(some(e.qty, e.good))} unloaded${e.fee ? `, with ${cash(e.fee)} in overstay fees` : ''}.`, e.fee > 0);
       if (e.type === 'delivered') say(e.sent < e.qty ? `${e.customer} got ${e.sent} of ${some(e.qty, e.good)} and paid ${cash(e.pay)}.` : `${e.customer} paid ${cash(e.pay)}${e.late ? ', less for being late' : '. Trust went up'}.`, e.late > 0 || e.sent < e.qty);
       if (e.type === 'gaveUp') say(`The ${GOODS[e.good].name} ship at ${berthName(e.berth)} gave up waiting and left.`, true);
@@ -684,7 +753,7 @@
 
   function start(data) {
     let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(SAVE)); } catch {}
+    try { saved = JSON.parse(localStorage.getItem(SAVE) || localStorage.getItem(OLD)); } catch {}
     s = P.load(data) || P.load(saved) || P.newGame();
     [port] = s.ports;
     setSpeed(0);
