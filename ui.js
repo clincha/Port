@@ -1,5 +1,5 @@
 {
-  const P = window.PortSim, { GOODS, RECIPES, BUILDINGS, UPGRADES, LEVELS, RULES, W, H, QUAY, TOWN } = window.PortData, $ = id => document.getElementById(id);
+  const P = window.PortSim, R = window.PortRoads, { GOODS, RECIPES, BUILDINGS, UPGRADES, LEVELS, RULES, W, H, QUAY, TOWN } = window.PortData, $ = id => document.getElementById(id);
   const T = 40, HOURS_PER_SECOND = 0.2, DT = 0.05, SAVE = 'port-roads', SLOW = 'port-slow', EDGE = 'port-edge';
   const BACK = 12, AHEAD = 156, VIEW = BACK + AHEAD;
   const canvas = $('map'), g = canvas.getContext('2d'), mini = $('mini'), m = mini.getContext('2d'), panel = $('panel');
@@ -17,6 +17,13 @@
   };
   const LOOK = { sawmill: ['#8a7a5c', '#a2906f'], kitchen: ['#8c4a43', '#a65d55'], buyer: ['#8a6f95'], booker: ['#3f6b78'], bay: ['#8b9492'], office: ['#7d8a75'], workshop: ['#5f6f52', '#78896a'], depot: ['#59666b'] };
   const TYPES = Object.keys(BUILDINGS);
+  const LAY = {
+    road: { name: 'Road', key: 'G', cost: () => `${cash(RULES.roadCost)} a square`, hint: 'Drag to lay a road. It joins whatever roads you start and end on. Hold Shift to turn the corner the other way.' },
+    oneway: { name: 'One-way', key: 'O', cost: () => 'free', hint: 'Drag along a road, the way you want movers to go. Lay road over it to make it two-way again.' },
+    station: { name: 'Station', key: 'F', cost: () => cash(RULES.stationCost), hint: 'Click a square next to a building and a road. R turns it.' },
+    clear: { name: 'Remove', key: 'X', cost: () => 'roads and stations refund in full', hint: 'Drag over roads, or click a station or building.' },
+  };
+  const USES = { both: 'Pick up and drop off', load: 'Pick up only', unload: 'Drop off only' };
   const WORK = { ships: ['Ships', 'loading and unloading'], factories: ['Factories', 'bringing goods and taking away what is made'], trucks: ['Trucks', 'selling to the local market'] };
 
   const cash = n => (n < 0 ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-GB');
@@ -36,7 +43,7 @@
 
   let s, port, speed = 0, tool = null, chosen = null, hover = null, notice = null, carry = 0, last = 0, painted = 0, pressing = 0, tab = 'contracts', sure = { id: null, until: 0 };
   let seen = new Map(), leaving = [];
-  let keepFor = 'log', upKey = null, peek = null;
+  let keepFor = 'log', upKey = null, peek = null, drag = null, turn = 0, shift = false;
   let draft = { good: 'log', qty: 16, arrival: 0, berth: null, every: 0, auto: true, contract: null };
 
   const berths = () => [...P.of(port, 'berth')].sort((a, b) => a.x - b.x);
@@ -67,20 +74,25 @@
   function setTool(type) {
     tool = tool === type ? null : type;
     if (tool) chosen = null;
-    hover = null;
+    hover = mouse.over ? tile(mouse) : null;
     upKey = null;
-    for (const b of $('tools').children) b.classList.toggle('on', b.dataset.tool === tool);
+    drag = null;
+    turn = 0;
+    for (const b of $('tools').querySelectorAll('button')) b.classList.toggle('on', b.dataset.tool === tool);
   }
 
   // Hints, in order of how much they matter
 
   function hint() {
     if (notice && performance.now() < notice.until) return [notice.text, notice.bad];
+    if (LAY[tool]) return [LAY[tool].hint];
     if (tool === 'reserve') return [`Click yards to keep them for ${keepFor ? GOODS[keepFor].name : 'anything'}.`];
     if (tool === 'upgrade') return [upKey ? `Click yards to make them ${UPGRADES.yard[upKey].name.toLowerCase()}, ${cash(UPGRADES.yard[upKey].cost)} each.` : 'Click a building to upgrade it.'];
-    if (tool) return [`${BUILDINGS[tool].name}: ${BUILDINGS[tool].zone === 'crane' ? 'click directly below a crane' : 'click the map to place it'}. ${BUILDINGS[tool].recipe ? 'Keep it near the yards it uses.' : ''}`];
+    if (tool) return [`${BUILDINGS[tool].name}: ${BUILDINGS[tool].zone === 'beside' ? 'click next to a crane' : 'click the map to place it'}. ${R.needsStation(tool) ? 'It will need a station facing a road.' : tool === 'depot' ? 'Put it beside a road.' : BUILDINGS[tool].zone === 'quay' ? 'It needs a road below it.' : ''}`];
     for (const o of port.ships) if (o.state === 'working' && s.time > o.arrival + o.slot)
       return [`${cap(GOODS[o.good].name)} ship overstaying at ${berthName(o.berth)} for ${cash(RULES.overstay)} an hour: ${P.shipStatus(s, port, o).toLowerCase()}. Click the berth to send it away.`, true];
+    const cut = port.buildings.find(b => !b.closing && R.trouble(port, b));
+    if (cut) return [`${cut.type === 'berth' ? berthName(cut.id) : BUILDINGS[cut.type].name} not connected: ${R.trouble(port, cut)}.`, true];
     if (s.money < 0) return ['You are in debt. Sell stock, finish a contract, or borrow from the bank under Stock.', true];
     if (!P.factories(port).length) return ['Start by building a sawmill. It turns each box of logs into 2 of lumber.'];
     const [c] = s.contracts;
@@ -404,7 +416,7 @@
   }
 
   function drawTools() {
-    put($('tools'), TYPES.map(t => `<button data-tool="${t}" title="${BUILDINGS[t].blurb}. ${cash(BUILDINGS[t].upkeep)} a day to run" ${P.unlocked(s, BUILDINGS[t]) ? '' : 'disabled'} class="${t === tool ? 'on' : ''} ${s.money < BUILDINGS[t].cost ? 'poor' : ''}">${BUILDINGS[t].name}<small>${P.unlocked(s, BUILDINGS[t]) ? cash(BUILDINGS[t].cost) : `Needs ${BUILDINGS[t].trust} trust`}${BUILDINGS[t].recipe ? ` ${recipeIcons(RECIPES[BUILDINGS[t].recipe])}` : ''}</small></button>`).join('') + `<button data-tool="reserve" class="${tool === 'reserve' ? 'on' : ''}">Reserve yards<small>keep for one good</small></button><button data-tool="upgrade" class="${tool === 'upgrade' ? 'on' : ''}">Upgrade<small>one for each building</small></button>`);
+    put($('tools'), `<h2>Roads</h2>${Object.entries(LAY).map(([k, o]) => `<button data-tool="${k}" class="${k === tool ? 'on' : ''}">${o.name} <kbd>${o.key}</kbd><small>${o.cost()}</small></button>`).join('')}<h2>Buildings</h2>` + TYPES.map(t => `<button data-tool="${t}" title="${BUILDINGS[t].blurb}. ${cash(BUILDINGS[t].upkeep)} a day to run" ${P.unlocked(s, BUILDINGS[t]) ? '' : 'disabled'} class="${t === tool ? 'on' : ''} ${s.money < BUILDINGS[t].cost ? 'poor' : ''}">${BUILDINGS[t].name}<small>${P.unlocked(s, BUILDINGS[t]) ? cash(BUILDINGS[t].cost) : `Needs ${BUILDINGS[t].trust} trust`}${BUILDINGS[t].recipe ? ` ${recipeIcons(RECIPES[BUILDINGS[t].recipe])}` : ''}</small></button>`).join('') + `<button data-tool="reserve" class="${tool === 'reserve' ? 'on' : ''}">Reserve yards<small>keep for one good</small></button><button data-tool="upgrade" class="${tool === 'upgrade' ? 'on' : ''}">Upgrade<small>one for each building</small></button>`);
   }
   const choices = (chosen, id) => `<select id="${id}" aria-label="Keep for"><option value="">Anything</option>${Object.keys(GOODS).filter(k => P.unlocked(s, GOODS[k])).map(k => `<option value="${k}" ${k === chosen ? 'selected' : ''}>${cap(GOODS[k].name)}</option>`).join('')}</select>`;
 
@@ -416,16 +428,19 @@
   function drawInspector() {
     if (tool === 'reserve') return put($('inspector'), `<span>Keep yards for</span>${choices(keepFor, 'keep-tool')}<button data-drop>Done</button>`);
     if (tool === 'upgrade') return put($('inspector'), `<span>${upKey ? UPGRADES.yard[upKey].blurb : 'Each building can have one upgrade, for good'}.</span><button data-drop>Done</button>`);
+    if (LAY[tool]) return put($('inspector'), `<span><b>${LAY[tool].name}</b>: ${drag ? layingNote() : LAY[tool].cost()}</span>${tool === 'station' ? '<button data-turn>Turn (R)</button>' : ''}<button data-drop>Done</button>`);
     if (tool) return put($('inspector'), `<span><b>${BUILDINGS[tool].name}</b>: ${BUILDINGS[tool].recipe ? recipeIcons(RECIPES[BUILDINGS[tool].recipe]) : BUILDINGS[tool].blurb}. ${cash(BUILDINGS[tool].cost)} to build, ${cash(BUILDINGS[tool].upkeep)} a day.</span><button data-drop>Done</button>`);
-    const b = P.byId(port, chosen);
+    const b = P.byId(port, chosen), stop = port.stations.find(o => o.id === chosen), mover = port.movers.find(o => o.id === chosen);
+    if (stop) return drawStation(stop);
+    if (mover) return put($('inspector'), `<span><b>Mover</b>: ${doing(mover)}</span>`);
     if (!b) return put($('inspector'), '');
     const spec = BUILDINGS[b.type], recipe = RECIPES[spec.recipe];
     const inside = o => Object.entries(o).filter(([, n]) => n).map(([k, n]) => some(n, k)).join(', ');
     const berth = b.type === 'berth' && berthDetail(b);
     const up = UPGRADES[b.type]?.[b.up], text = b.boxes ? contents(b.boxes) + (b.closing ? '. Being removed' : '') : recipe ? `${recipeIcons(recipe, up?.yield)}. ${P.status(s, port, b)}. ${inside(b.input) ? `Holds ${inside(b.input)}. ` : ''}${inside(b.output) ? `${inside(b.output)} to go out. ` : ''}` : berth ? berth.text : P.status(s, port, b) || spec.blurb;
     if (b.type === 'booker' && !b.closing) return drawBooker(b);
-    const asking = sure.id === b.id && performance.now() < sure.until;
-    put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>${up ? ` (${up.name.toLowerCase()})` : ''}${text ? ': ' + text : ''}</span>${b.type === 'yard' ? `<span>Keep for</span>${choices(b.only, 'keep-yard')}` : ''}${UPGRADES[b.type] && !up && !b.closing ? '<button data-improve>Upgrade</button>' : ''}${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}${berth?.button || ''}${berth?.button ? '' : `<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`}`);
+    const asking = sure.id === b.id && performance.now() < sure.until, wrong = !b.closing && R.trouble(port, b);
+    put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>${up ? ` (${up.name.toLowerCase()})` : ''}${text ? ': ' + text : ''}${wrong && !/Not connected/.test(text) ? ` <span class="bad">Not connected: ${wrong}</span>` : ''}</span>${b.type === 'yard' ? `<span>Keep for</span>${choices(b.only, 'keep-yard')}` : ''}${UPGRADES[b.type] && !up && !b.closing ? '<button data-improve>Upgrade</button>' : ''}${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}${berth?.button || ''}${berth?.button ? '' : `<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`}`);
   }
 
   function drawBooker(b) {
@@ -438,6 +453,25 @@
       <select id="booker-berth" aria-label="Berth it runs"><option value="">Berth</option>${places.map(o => `<option value="${o.id}" ${o.id === b.berth ? 'selected' : ''}>${berthName(o.id)}</option>`).join('')}</select>
       <button data-remove>${asking ? `Sure? ${cash(BUILDINGS.booker.cost * RULES.refund)} back` : 'Remove'}</button>`);
   }
+
+  function drawStation(o) {
+    const gate = R.net(port).gates.get(`s${o.id}`), behind = P.byId(port, gate.serves[0]), yards = gate.serves.length, busy = port.movers.filter(m => m.target === gate.id).length;
+    const serves = !behind ? 'nothing' : behind.type === 'yard' ? plural(yards, 'yard') : `a ${BUILDINGS[behind.type].name.toLowerCase()}`;
+    put($('inspector'), `<span><b>Station</b> for ${serves}${gate.road < 0 ? '. <span class="bad">Needs a road in front</span>' : busy ? `. ${plural(busy, 'mover')} on the way or here` : ''}</span><select id="station-use" aria-label="What it is for">${Object.entries(USES).map(([k, v]) => `<option value="${k}" ${k === o.use ? 'selected' : ''}>${v}</option>`).join('')}</select><button data-unstop="${o.id}">Remove</button>`);
+  }
+  const placeName = end => { const b = P.byId(port, end.id); return b ? b.type === 'crane' ? 'a crane' : `a ${BUILDINGS[b.type].name.toLowerCase()}` : 'nowhere'; };
+  const WHY = { 'no road': 'The road ends here', 'no way': 'No road leads where it needs to go', beside: 'Waiting beside the road to join it' };
+  function doing(m) {
+    const job = !m.task ? m.box ? `holding ${some(1, m.box.good)} with nowhere to take it` : m.parked ? 'parked, waiting for work' : 'going back to its depot'
+      : m.box ? `taking ${some(1, m.box.good)} to ${placeName(m.task.to)}` : `fetching ${some(1, m.task.good)} from ${placeName(m.task.from)}`;
+    return `${job}${WHY[m.why] && m.stuck > 0.1 ? `. <span class="bad">${WHY[m.why]}</span>` : ''}`;
+  }
+  const layingNote = () => {
+    const path = drag.path, n = new Set(path.filter(sq => !R.isRoad(port, sq))).size;
+    if (tool === 'road') return n ? `${plural(n, 'new square')}, ${cash(n * RULES.roadCost)}` : 'Joins these roads, free';
+    if (tool === 'clear') { const k = new Set(path.filter(sq => R.isRoad(port, sq))).size; return `${plural(k, 'road square')}, ${cash(k * RULES.roadCost)} back`; }
+    return 'Movers will only go this way';
+  };
 
   function askUpgrade(id) {
     const b = P.byId(port, id), options = UPGRADES[b.type];
@@ -471,7 +505,7 @@
   // The camera looks at a point of the map, in pixels at a zoom of 1.
 
   let ratio = 1, gliding = null;
-  const held = new Set(), mouse = { x: -1, y: -1, drag: null, near: false };
+  const held = new Set(), mouse = { x: -1, y: -1, drag: null, near: false, over: false };
   const size = () => ({ w: canvas.clientWidth, h: canvas.clientHeight });
   const least = () => Math.max(0.16, Math.min(size().w / (W * T), size().h / (H * T)));
   function aim(x, y, z = cam.z) {
@@ -526,6 +560,57 @@
     g.font = `${weight} ${size}px Overpass, "Segoe UI", sans-serif`;
     g.textAlign = align; g.fillStyle = fill; g.fillText(t, x, y);
   };
+
+  const ROAD = '#84888a';
+  function drawRoads(seenBy) {
+    const n = R.net(port), lines = cam.z > 0.35;
+    g.lineWidth = 1.5;
+    n.squares.forEach((sq, i) => {
+      const cx = R.xOf(sq), cy = R.yOf(sq);
+      if (!seenBy(cx, cy, 1, 1)) return;
+      const x = cx * T, y = cy * T, mask = n.mask[i], joins = [0, 1, 2, 3].filter(h => mask >> h & 1 || port.roads[R.beside(sq, h)] >> R.back(h) & 1);
+      g.fillStyle = ROAD;
+      g.fillRect(x + 2, y + 2, 36, 36);
+      for (const h of joins) g.fillRect(x + [2, 36, 2, -0.5][h], y + [-0.5, 2, 36, 2][h], h % 2 ? 4.5 : 36, h % 2 ? 36 : 4.5);
+      if (!lines) return;
+      const straight = joins.length === 2 && joins[1] - joins[0] === 2;
+      for (const h of joins) {
+        const two = mask >> h & 1 && port.roads[R.beside(sq, h)] >> R.back(h) & 1, dx = [0, 1, 0, -1][h], dy = [-1, 0, 1, 0][h];
+        if (two) {
+          if (joins.length > 2) continue;
+          g.strokeStyle = '#d9dad2'; g.beginPath(); g.moveTo(x + 20 + dx * (straight ? 0 : 4), y + 20 + dy * (straight ? 0 : 4)); g.lineTo(x + 20 + dx * 11, y + 20 + dy * 11); g.stroke();
+        } else if (mask >> h & 1) {
+          const ax = x + 20 + dx * 14, ay = y + 20 + dy * 14;
+          g.fillStyle = '#f4f2ea'; g.beginPath(); g.moveTo(ax + dx * 6, ay + dy * 6); g.lineTo(ax - dx * 5 + dy * 8, ay - dy * 5 + dx * 8); g.lineTo(ax - dx * 5 - dy * 8, ay - dy * 5 - dx * 8); g.fill();
+          g.fillStyle = ROAD;
+        }
+      }
+    });
+  }
+  function drawStop(x, y, dir, use, fine = true) {
+    g.save();
+    g.translate(x + 20, y + 20);
+    g.rotate(dir * Math.PI / 2);
+    box(-18, -20, 36, 38, 0, ROAD);
+    g.strokeStyle = fine ? '#e9c46a' : '#a8321f'; g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(-16.5, -18); g.lineTo(-16.5, 16.5); g.lineTo(16.5, 16.5); g.lineTo(16.5, -18); g.stroke();
+    g.fillStyle = '#f4f2ea';
+    const arrow = (at, up) => { g.beginPath(); g.moveTo(at, up ? 1 : 13); g.lineTo(at - 5, up ? 8 : 6); g.lineTo(at + 5, up ? 8 : 6); g.fill(); };
+    if (use !== 'load') arrow(use === 'both' ? -7 : 0, false);
+    if (use !== 'unload') arrow(use === 'both' ? 7 : 0, true);
+    g.restore();
+  }
+  function badge(x, y) { g.beginPath(); g.arc(x, y, 9, 0, 7); g.fillStyle = '#a8321f'; g.fill(); text('!', x, y + 5, '#fff', 14, 700); }
+  function drawMover(m, at, x, y) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(at.angle);
+    box(-7.5, -12, 15, 24, 3, m.id === chosen ? '#1f5f70' : '#22292b');
+    box(-5.5, -10.5, 11, 5, 1.5, m.task ? '#e9c46a' : '#8d979a');
+    if (!m.box) box(-5, -3, 10, 12, 1, '#4a5558');
+    g.restore();
+    if (m.box) { const a = at.angle; goods(m.box.good, x - Math.sin(a) * 3 - 6.5, y + Math.cos(a) * 3 - 6.5, 13); }
+  }
 
   function drawShip(ship, x, y) {
     const n = ship.qty, size = n <= 21 ? 15 : n <= 40 ? 11 : 9, rows = Math.floor(48 / (size + 1)), cols = Math.ceil(n / rows), len = Math.min(156, Math.max(84, 46 + cols * (size + 1)));
@@ -590,6 +675,9 @@
       g.stroke();
     }
 
+    drawRoads(seenBy);
+    for (const o of port.stations) if (seenBy(o.x, o.y, 1, 1)) drawStop(o.x * T, o.y * T, o.dir, o.use, R.net(port).gates.get(`s${o.id}`).road >= 0);
+
     for (const b of port.buildings) {
       if (!seenBy(b.x, b.y, P.width(b.type), P.height(b.type))) continue;
       const x = b.x * T, y = b.y * T;
@@ -606,6 +694,7 @@
       } else if (RECIPES[BUILDINGS[b.type].recipe]) drawFactory(b, x, y);
       else if (b.type !== 'crane') {
         box(x + 2, y + 2, 36, 36, 2, LOOK[b.type]?.[0] || '#8b9492');
+        if (b.type === 'depot') text(port.movers.filter(m => m.parked === b.id).length, x + 20, y + 26, '#f4f2ea', 17, 700);
         if (b.type === 'office') for (let i = 0; i < 9; i++) box(x + 8 + i % 3 * 9, y + 8 + Math.floor(i / 3) * 9, 6, 6, 1, '#e9e6dc');
         if (b.type === 'buyer') { box(x + 9, y + 8, 22, 24, 1, '#f4f2ea'); for (let i = 0; i < 4; i++) box(x + 12, y + 12 + i * 5, 16, 2, 0, '#8a6f95'); }
         if (b.type === 'booker') { box(x + 8, y + 9, 24, 22, 1, '#f4f2ea'); box(x + 8, y + 9, 24, 6, 1, '#c77f1a'); if (b.good) goods(b.good, x + 13, y + 16, 14); }
@@ -641,21 +730,60 @@
       if (ship) goods(ship.good, x + 12, y - 36 + 48 * (ship.kind === 'in' ? b.work : 1 - b.work), 16);
       g.globalAlpha = 1;
     }
-    port.movers.forEach((m, i) => {
-      if (!seenBy(m.x, m.y, 1, 1)) return;
-      const x = m.x * T + (i % 2 ? 21 : 3), y = m.y * T + ((i >> 1) % 2 ? 21 : 3);
-      box(x, y, 17, 17, 3, '#22292b');
-      if (m.box) goods(m.box.good, x + 1.5, y + 1.5, 14);
-      else box(x + 5, y + 5, 7, 7, 1, m.task ? '#e9c46a' : '#8d979a');
-    });
+    const beside = {};
+    for (const m of port.movers) {
+      const at = R.drawn(port, m, carry / DT);
+      if (at.hidden || !seenBy(at.x, at.y, 1, 1, 2)) continue;
+      const k = m.off ? beside[m.off.sq] = (beside[m.off.sq] || 0) + 1 : 0;
+      drawMover(m, at, (at.x + 0.5) * T + (k ? 24 : 0), (at.y + 0.5) * T - (k ? 8 + k * 9 : 0));
+    }
 
-    const marked = P.byId(port, chosen);
-    if (marked) { g.strokeStyle = '#22292b'; g.lineWidth = 2; g.strokeRect(marked.x * T, marked.y * T, P.width(marked.type) * T, P.height(marked.type) * T); }
+    if (cam.z > 0.3) for (const b of port.buildings) if (!b.closing && seenBy(b.x, b.y, 1, 1) && R.trouble(port, b)) badge((b.x + P.width(b.type)) * T - 9, b.y * T + 9);
+    const marked = P.byId(port, chosen) || port.stations.find(o => o.id === chosen);
+    if (marked) { g.strokeStyle = '#22292b'; g.lineWidth = 2; g.strokeRect(marked.x * T, marked.y * T, (marked.type ? P.width(marked.type) : 1) * T, (marked.type ? P.height(marked.type) : 1) * T); }
+    drawLaying();
     if (hover && BUILDINGS[tool]) {
       g.globalAlpha = 0.55;
       box(hover.x * T, hover.y * T, P.width(tool) * T, P.height(tool) * T, 2, P.canPlace(s, port, tool, hover.x, hover.y) ? '#a8321f' : '#3b6e42');
       g.globalAlpha = 1;
     }
+  }
+
+  // The road, station or removal about to happen.
+  function drawLaying() {
+    if (!LAY[tool] || !hover && !drag) return;
+    if (tool === 'station') {
+      const ways = R.facings(port, hover.x, hover.y), dir = ways[turn % ways.length], x = hover.x * T, y = hover.y * T;
+      g.globalAlpha = 0.75;
+      if (dir == null) box(x, y, T, T, 2, '#a8321f88');
+      else drawStop(x, y, dir, 'both', !R.checkStation(s, port, hover.x, hover.y, dir));
+      g.globalAlpha = 1;
+      return;
+    }
+    const path = drag?.path || [R.square(hover.x, hover.y)], wrong = tool === 'road' && R.checkRoad(s, port, path);
+    g.globalAlpha = 0.6;
+    for (const sq of path) box(R.xOf(sq) * T + 2, R.yOf(sq) * T + 2, 36, 36, 2, tool === 'clear' ? '#a8321f' : wrong ? '#c0694f' : tool === 'oneway' ? '#1f5f70' : '#3b6e42');
+    g.globalAlpha = 1;
+    if (path.length < 2) return;
+    const [a, b] = path.slice(-2), dx = R.xOf(b) - R.xOf(a), dy = R.yOf(b) - R.yOf(a), x = R.xOf(b) * T + 20, y = R.yOf(b) * T + 20;
+    if (tool === 'oneway') { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(x + dx * 12, y + dy * 12); g.lineTo(x - dx * 8 + dy * 11, y - dy * 8 + dx * 11); g.lineTo(x - dx * 8 - dy * 11, y - dy * 8 - dx * 11); g.fill(); }
+  }
+  // From one square to another along the longer side first.
+  function bend(from, to) {
+    const path = [R.square(from.x, from.y)], at = { ...from }, across = Math.abs(to.x - from.x) >= Math.abs(to.y - from.y) !== shift;
+    for (const k of across ? ['x', 'y'] : ['y', 'x']) while (at[k] !== to[k]) { at[k] += Math.sign(to[k] - at[k]); path.push(R.square(at.x, at.y)); }
+    return path;
+  }
+  const onMap = p => ({ x: Math.max(0, Math.min(W - 1, p.x)), y: Math.max(0, Math.min(H - 1, p.y)) });
+  function finishLaying() {
+    const { path } = drag, at = { x: R.xOf(path[0]), y: R.yOf(path[0]) };
+    drag = null;
+    if (tool === 'road') return attempt(R.buildRoad(s, port, path));
+    if (tool === 'oneway') return attempt(R.oneWay(port, path));
+    const stop = R.stationAt(port, path[0]), b = under(at);
+    if (path.length === 1 && stop) return attempt(R.removeStation(s, port, stop.id));
+    if (path.length === 1 && b) return confirmed(b.id) ? attempt(P.demolish(s, port, b.id)) : say(`Click again to remove this ${BUILDINGS[b.type].name.toLowerCase()} for ${cash(BUILDINGS[b.type].cost * RULES.refund)}.`);
+    attempt(R.removeRoad(s, port, path));
   }
 
   function drawMini() {
@@ -665,6 +793,8 @@
     m.fillStyle = '#dedbd0'; m.fillRect(0, 0, W, H);
     m.fillStyle = '#4f7f8c'; m.fillRect(0, 0, W, QUAY);
     m.fillStyle = '#6a6f70'; m.fillRect(TOWN, QUAY, 1, H);
+    m.fillStyle = '#84888a';
+    for (const sq of R.net(port).squares) m.fillRect(R.xOf(sq), R.yOf(sq), 1, 1);
     for (const b of port.buildings) { m.fillStyle = b.id === chosen ? '#c77f1a' : b.type === 'berth' ? '#22404a' : b.type === 'yard' ? '#9a8a62' : '#46565b'; m.fillRect(b.x, b.y, P.width(b.type), P.height(b.type)); }
     for (const o of port.ships) if (o.state !== 'sailing') { const b = P.byId(port, o.berth); m.fillStyle = '#e9c46a'; m.fillRect(b.x + 0.5, o.state === 'working' ? b.y + 0.5 : 0.3, 3, 1); }
     const a = toMap(0, 0), z = toMap(size().w, size().h);
@@ -678,6 +808,10 @@
     const p = toMap(e.clientX, e.clientY), x = Math.floor(p.x / T), y = Math.floor(p.y / T);
     return tool === 'berth' ? { x: Math.max(0, Math.min(W - 4, x - 1)), y: y < QUAY ? QUAY - 2 : y } : { x, y };
   }
+  function moverAt(e) {
+    const p = toMap(e.clientX, e.clientY);
+    return port.movers.find(m => { const at = R.drawn(port, m, carry / DT); return !at.hidden && Math.hypot((at.x + 0.5) * T - p.x, (at.y + 0.5) * T - p.y) < 14; });
+  }
   const under = p => port.buildings.find(b => p.x >= b.x && p.x < b.x + P.width(b.type) && p.y >= b.y && p.y < b.y + P.height(b.type));
   function confirmed(id) {
     if (sure.id === id && performance.now() < sure.until) { sure = { id: null, until: 0 }; return true; }
@@ -688,26 +822,36 @@
 
   addEventListener('pointermove', e => {
     Object.assign(mouse, { x: e.clientX, y: e.clientY, near: true });
-    hover = e.target === canvas ? tile(e) : null;
+    mouse.over = e.target === canvas;
+    hover = mouse.over ? tile(e) : null;
+    if (drag) { drag.to = onMap(tile(e)); drag.path = bend(drag.from, drag.to); }
     if (!mouse.drag) return;
     aim(mouse.drag.x - (e.clientX - mouse.drag.px) / cam.z, mouse.drag.y - (e.clientY - mouse.drag.py) / cam.z);
   });
   document.documentElement.addEventListener('pointerleave', () => { mouse.near = false; hover = null; });
   canvas.addEventListener('pointerdown', e => {
+    if (e.button === 0 && LAY[tool] && tool !== 'station') {
+      const from = onMap(tile(e));
+      canvas.setPointerCapture(e.pointerId);
+      drag = { from, to: from, path: [R.square(from.x, from.y)] };
+      return;
+    }
     if (e.button !== 1) return;
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
     gliding = null;
     mouse.drag = { px: e.clientX, py: e.clientY, x: cam.x, y: cam.y };
   });
-  for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, e => { if (end === 'pointercancel' || e.button === 1) mouse.drag = null; });
+  for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, e => { if (end === 'pointercancel' || e.button === 1) mouse.drag = null; if (drag && end === 'pointerup' && e.button === 0) { finishLaying(); painted = 0; } });
   canvas.addEventListener('wheel', e => { e.preventDefault(); gliding = null; zoomAt(e.clientX, e.clientY, cam.z * Math.exp(-Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 100) * 0.002)); }, { passive: false });
-  canvas.addEventListener('contextmenu', e => { e.preventDefault(); setTool(null); chosen = null; });
+  canvas.addEventListener('contextmenu', e => { e.preventDefault(); if (drag) { drag = null; return; } setTool(null); chosen = null; });
   const jump = e => { const r = mini.getBoundingClientRect(); gliding = null; aim((e.clientX - r.left) / r.width * W * T, (e.clientY - r.top) / r.height * H * T); };
   mini.addEventListener('pointerdown', e => { mini.setPointerCapture(e.pointerId); jump(e); });
   mini.addEventListener('pointermove', e => { if (e.buttons & 1) jump(e); });
   canvas.addEventListener('click', e => {
     const p = tile(e);
+    if (tool === 'station') { const ways = R.facings(port, p.x, p.y); return attempt(R.buildStation(s, port, p.x, p.y, ways[turn % ways.length])); }
+    if (LAY[tool]) return;
     if (tool === 'reserve') { const b = under(p); return attempt(b ? P.reserve(port, b.id, b.only === keepFor ? null : keepFor) : 'Click a yard'); }
     if (tool === 'upgrade') {
       const b = under(p);
@@ -717,10 +861,12 @@
       return askUpgrade(b.id);
     }
     if (tool) {
-      if (attempt(P.build(s, port, tool, p.x, p.y)) && tool === 'booker') { setTool(null); chosen = under(p).id; }
+      const ok = attempt(P.build(s, port, tool, p.x, p.y));
+      if (ok && R.needsStation(tool) && R.trouble(port, under(p))) say('Now give it a station, facing a road. Press F.');
+      if (ok && tool === 'booker') { setTool(null); chosen = under(p).id; }
       return;
     }
-    chosen = under(p)?.id ?? null;
+    chosen = moverAt(e)?.id ?? under(p)?.id ?? R.stationAt(port, R.square(p.x, p.y))?.id ?? null;
   });
 
   const ACTIONS = {
@@ -729,6 +875,8 @@
     tool: v => setTool(v),
     keys: () => showKeys(),
     drop: () => setTool(null),
+    turn: () => { turn++; },
+    unstop: v => attempt(R.removeStation(s, port, +v)),
     improve: () => askUpgrade(chosen),
     shut: () => { $('upgrade').close(); $('keys').close(); },
     pick: v => {
@@ -784,6 +932,7 @@
   $('inspector').addEventListener('change', e => {
     pressing = 0;
     e.target.blur();
+    if (e.target.id === 'station-use') { R.setStation(port, chosen, e.target.value); save(); }
     if (e.target.id === 'keep-tool') keepFor = e.target.value || null;
     if (e.target.id === 'keep-yard') attempt(P.reserve(port, chosen, e.target.value));
     if (e.target.id.startsWith('booker')) {
@@ -828,17 +977,17 @@
     if (!confirmed('restart')) return;
     seen.clear(); leaving = []; notice = null; chosen = null;
     draft = { ...draft, good: 'log', berth: null, auto: true, contract: null, every: 0 };
-    s = P.newGame(); [port] = s.ports; setSpeed(0); setTab('contracts'); goHome(); save();
+    s = P.newGame(); [port] = s.ports; R.watch(port); setSpeed(0); setTab('contracts'); goHome(); save();
   });
   const TABS = ['contracts', 'ships', 'movers', 'stock', 'build'];
-  const KEYS = [['W A S D or arrows', 'Move the map'], ['Mouse at the edge', 'Move the map'], ['Wheel', 'Zoom towards the cursor'], ['Middle button', 'Drag the map'], ['H', 'Go to your port'], ['1 to 5', 'Open or close a panel'], ['T', 'Timetable'], ['M', 'Minimap'], ['Space', 'Pause or play'], ['- and +', 'Slower or faster'], ['Right click or Esc', 'Put down what you are building'], ['?', 'This list']];
+  const KEYS = [['W A S D or arrows', 'Move the map'], ['Mouse at the edge', 'Move the map'], ['Wheel', 'Zoom towards the cursor'], ['Middle button', 'Drag the map'], ['H', 'Go to your port'], ['1 to 5', 'Open or close a panel'], ['T', 'Timetable'], ['M', 'Minimap'], ['G', 'Lay roads'], ['O', 'Make a road one-way'], ['F', 'Place stations, and R to turn them'], ['X', 'Remove things'], ['Space', 'Pause or play'], ['- and +', 'Slower or faster'], ['Right click or Esc', 'Put down what you are building'], ['?', 'This list']];
   function showKeys() {
     $('keys').innerHTML = `<h2>Keys</h2><table><tbody>${KEYS.map(([k, v]) => `<tr><td><b>${k}</b></td><td>${v}</td></tr>`).join('')}</tbody></table><label class="check"><input type="checkbox" id="edge" ${edgeOn ? 'checked' : ''}> Move the map when the mouse is at the edge of the window</label><button data-shut>Close</button>`;
     $('keys').showModal();
   }
   $('keys').addEventListener('change', e => { edgeOn = e.target.checked; try { localStorage.setItem(EDGE, edgeOn ? 1 : 0); } catch {} });
   const PRESS = {
-    escape: () => { if (!tool && chosen == null) setTab(null); setTool(null); chosen = null; },
+    escape: () => { if (drag) { drag = null; return; } if (!tool && chosen == null) setTab(null); setTool(null); chosen = null; },
     ' ': () => setSpeed(speed ? 0 : 1),
     h: () => goHome(),
     t: () => { $('berths').hidden = !$('berths').hidden; },
@@ -846,7 +995,9 @@
     '-': () => setSpeed({ 8: 3, 3: 1 }[speed] || 0),
     '+': () => setSpeed({ 0: 1, 1: 3 }[speed] || 8),
     '?': () => showKeys(),
+    r: () => { turn++; },
   };
+  for (const [k, o] of Object.entries(LAY)) PRESS[o.key.toLowerCase()] = () => { if (tool !== k) setTool(k); else setTool(null); };
   PRESS['='] = PRESS['+'];
   TABS.forEach((name, i) => { PRESS[i + 1] = () => setTab(tab === name ? null : name); });
   addEventListener('keydown', e => {
@@ -855,12 +1006,14 @@
     if (e.target.closest('input:not([type=checkbox]), select')) { if (key === 'escape') e.target.blur(); return; }
     if (key === ' ' || key.startsWith('arrow')) e.preventDefault();
     held.add(key);
+    if (key === 'shift') turnCorner(true);
     if (e.repeat || !PRESS[key]) return;
     document.activeElement?.blur();
     PRESS[key]();
     painted = 0;
   });
-  addEventListener('keyup', e => held.delete(e.key.toLowerCase()));
+  addEventListener('keyup', e => { held.delete(e.key.toLowerCase()); if (e.key === 'Shift') turnCorner(false); });
+  const turnCorner = on => { shift = on; if (drag) drag.path = bend(drag.from, drag.to); };
   addEventListener('blur', () => held.clear());
   addEventListener('pagehide', save);
   setInterval(save, 3000);
@@ -912,6 +1065,7 @@
     [port] = s.ports;
     setSpeed(0);
     setTab('contracts');
+    R.watch(port);
     fit();
     goHome(true);
     new ResizeObserver(fit).observe(canvas);

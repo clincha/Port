@@ -16,7 +16,7 @@
     furniture: { in: { lumber: 2, steel: 1 }, out: { furniture: 1 }, hours: 2 },
   };
 
-  // zone: water, quay, land, town, or crane (directly below one).
+  // zone: water, quay, land, town, or beside (next to a crane on the quay).
   const BUILDINGS = {
     berth: { name: 'Berth', blurb: 'room for one ship', zone: 'water', w: 4, h: 2, cost: 1800, upkeep: 10, required: true },
     crane: { name: 'Crane', blurb: 'lifts boxes between ship and quay', zone: 'quay', cost: 700, upkeep: 6, slots: 3, required: true },
@@ -28,7 +28,7 @@
     kitchen: { name: 'Sushi kitchen', blurb: 'rice and fish into sushi', zone: 'land', w: 2, h: 2, cost: 1400, upkeep: 12, recipe: 'sushi', trust: 3 },
     workshop: { name: 'Workshop', blurb: 'lumber and steel into furniture', zone: 'land', w: 2, h: 2, cost: 2200, upkeep: 16, recipe: 'furniture', trust: 6 },
     depot: { name: 'Mover depot', blurb: 'home for 4 movers', zone: 'land', cost: 250, upkeep: 1, movers: 4, required: true },
-    stage: { name: 'Loading block', blurb: 'movers fill it before a ship comes, and the crane lifts straight from it', zone: 'crane', cost: 300, upkeep: 2, slots: 4 },
+    stage: { name: 'Loading block', blurb: 'movers fill it before a ship comes, and the crane next to it lifts straight from it', zone: 'beside', cost: 300, upkeep: 2, slots: 4 },
     office: { name: 'Office', blurb: 'lets you hold one more contract', zone: 'land', cost: 700, upkeep: 6, contracts: 1, max: 3 },
     buyer: { name: 'Buying office', blurb: 'orders cargo when it falls below what you chose to keep', zone: 'land', cost: 1500, upkeep: 12, max: 1, trust: 8 },
     booker: { name: 'Contract booker', blurb: 'takes contracts for one product and books their ships, with a berth to itself', zone: 'land', cost: 3000, upkeep: 20, trust: 12 },
@@ -39,7 +39,7 @@
   const UPGRADES = {
     berth: { crew: { name: 'Second crew', blurb: 'Its cranes work a third faster', cost: 1000, upkeep: 14, lift: 1.33 }, patient: { name: 'Mooring deal', blurb: 'No overstay fees for the first 12 hours', cost: 600, upkeep: 2, grace: 12 } },
     crane: { fast: { name: 'Fast hoist', blurb: 'Lifts half as fast again', cost: 500, upkeep: 8, lift: 1.5 }, wide: { name: 'Wide apron', blurb: 'Twice the room on the quay, so it waits less for movers', cost: 300, upkeep: 1, slots: 2 } },
-    yard: { stacked: { name: 'Stacked', blurb: 'Holds 8 boxes, but movers take longer to reach them', cost: 90, upkeep: 1, slots: 2, handle: 4 }, chilled: { name: 'Chilled', blurb: 'Fish and sushi last half as long again', cost: 110, upkeep: 2, fresh: 1.5 } },
+    yard: { stacked: { name: 'Stacked', blurb: 'Holds 8 boxes, but movers take twice as long to reach them', cost: 90, upkeep: 1, slots: 2, handle: 2 }, chilled: { name: 'Chilled', blurb: 'Fish and sushi last half as long again', cost: 110, upkeep: 2, fresh: 1.5 } },
     bay: { busy: { name: 'Second truck', blurb: 'Serves twice as many movers at once, each twice as fast', cost: 400, upkeep: 8, queue: 2, handle: 0.5 }, market: { name: 'Market stall', blurb: 'Sells for 10% more, but each sale takes three times as long', cost: 400, upkeep: 4, price: 1.1, handle: 3 } },
     sawmill: { quick: { ...QUICK, cost: 700, upkeep: 12 }, careful: { ...CAREFUL, cost: 700, upkeep: 2 } },
     kitchen: { quick: { ...QUICK, cost: 1000, upkeep: 16 }, careful: { ...CAREFUL, cost: 1000, upkeep: 4 } },
@@ -62,7 +62,7 @@
 
   const RULES = {
     startMoney: 1700, startTrust: 0,
-    speed: 11, lift: 0.45, handle: 0.1, bayTime: 0.25, bayQueue: 3,
+    speed: 18, lift: 0.45, handle: 0.1, reach: 0.015, roadCost: 10, stationCost: 50, trafficSteps: 5, bayTime: 0.25, bayQueue: 3,
     moverCost: 300, moverUpkeep: 4, startMovers: 3, useHours: 120,
     swing: 0.34, calm: 0.18, trendMin: 0.7, trendMax: 1.4, history: 14,
     firstEvent: 40, eventGap: 60, rushPremium: 3.5, rushLife: 18, bargain: 0.55,
@@ -74,9 +74,15 @@
     loan: 1000, loanRepay: 1250, loanShare: 0.25, refund: 0.5, logLength: 8,
   };
 
+  // Speed multiplies RULES.speed. Length is in squares.
+  const VEHICLES = { mover: { name: 'Mover', speed: 1, length: 0.6, carries: 1 } };
+
+  // Roads are lines from one square to another, and stations are x, y and the way they face: 0 north, 1 east, 2 south, 3 west.
   const START = {
     buildings: [['berth', 9, 2], ['crane', 10, 4], ...[7, 8].flatMap(y => [8, 9, 10, 11, 12].map(x => ['yard', x, y])), ['bay', 3, 8], ['sawmill', 10, 12], ['depot', 7, 11]],
+    roads: [[5, 5, 16, 5], [16, 5, 16, 10], [5, 5, 5, 10], [5, 10, 16, 10]],
+    stations: [[4, 8, 1], [9, 6, 0], [12, 6, 0], [8, 9, 2], [11, 9, 2], [10, 11, 0], [11, 11, 0]],
   };
 
-  root.PortData = { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, LEVELS, RULES, START, W: 96, H: 64, QUAY: 4, TOWN: 2 };
+  root.PortData = { GOODS, RECIPES, BUILDINGS, UPGRADES, CUSTOMERS, LEVELS, RULES, VEHICLES, START, W: 96, H: 64, QUAY: 4, TOWN: 2 };
 })(typeof window === 'undefined' ? globalThis : window);

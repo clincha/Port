@@ -8,8 +8,9 @@ GOODS.sail = { name: 'sails', price: 100, trust: 99, contract: 10 };
 RECIPES.sail = { in: { lumber: 2, cloth: 1 }, out: { sail: 1 }, hours: 3 };
 BUILDINGS.loft = { name: 'Sail loft', zone: 'land', w: 3, h: 2, cost: 2000, upkeep: 30, recipe: 'sail', trust: 0 };
 CUSTOMERS.sail = ['Test Sails'];
+require('./roads.js');
 require('./sim.js');
-const P = globalThis.PortSim;
+const P = globalThis.PortSim, R = globalThis.PortRoads;
 const DT = 0.05;
 // A port with nothing built beyond the basics and nothing going on.
 function bare(seed) {
@@ -17,6 +18,8 @@ function bare(seed) {
   Object.assign(g, { money: 2500, contracts: [] });
   port.ships = [];
   port.buildings = port.buildings.filter(b => b.type !== 'sawmill' && !(b.type === 'yard' && b.x > 10));
+  port.stations = port.stations.filter(s => s.y === 8 || s.y < 10 && s.x < 11);
+  R.changed(port);
   for (const y of P.of(port, 'yard')) y.boxes = [];
   return g;
 }
@@ -33,6 +36,13 @@ function check(g) {
     heading[m.task.to.id] = (heading[m.task.to.id] || 0) + 1;
   }
   for (const b of port.buildings) if (b.boxes) assert.equal(b.reservedIn, heading[b.id] || 0, 'reserved space does not match movers');
+  for (const m of port.movers) {
+    assert.ok(m.held.length || m.parked || m.off, 'a mover is nowhere');
+    for (const [i, seg] of m.held.entries()) {
+      assert.ok(seg.gate ? R.net(port).gates.get(seg.gate)?.sq === seg.sq : R.isRoad(port, seg.sq), 'a mover has left the road');
+      if (i) assert.equal(R.beside(m.held[i - 1].sq, m.held[i - 1].out), seg.sq, 'a mover jumped');
+    }
+  }
   for (const ship of port.ships) {
     assert.ok(ship.left >= 0 && ship.staged >= 0);
     const tagged = port.buildings.reduce((n, b) => n + (b.boxes || []).filter(o => o.ship === ship.id).length, 0);
@@ -49,7 +59,7 @@ const BERTHS = [0, 1, 2, 3, 4, 5].map(i => [9 + 5 * i, QUAY - 2]);
 function sites(type, port) {
   if (type === 'berth') return BERTHS;
   if (type === 'crane') return [1, 3].flatMap(i => BERTHS.map(([x]) => [x + i, QUAY]));
-  if (type === 'stage') return P.of(port, 'crane').map(c => [c.x, c.y + 1]);
+  if (type === 'stage') return P.of(port, 'crane').map(c => [c.x + 1, c.y]);
   if (type === 'bay') return [8, 13, 18].map(y => [3, y]);
   if (type === 'depot') return BLOCKS.flatMap(([x, y]) => [[x + 1, y + 4], [x + 8, y + 4]]);
   if (/office|buyer|booker/.test(type)) return Array.from({ length: 12 }, (_, i) => [60 + i, 40]);
@@ -59,7 +69,23 @@ function sites(type, port) {
 const far = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
 function tryBuild(g, type, near = [10, 8]) {
   const port = g.ports[0], spot = sites(type, port).filter(p => !P.canPlace(g, port, type, ...p)).sort((a, b) => far(a, near) - far(b, near))[0];
-  return spot ? P.build(g, port, type, ...spot) : P.canPlace(g, port, type, ...sites(type, port)[0]) || 'no room';
+  if (spot) return P.build(g, port, type, ...spot) || wire(g, type, ...spot);
+  return P.canPlace(g, port, type, ...sites(type, port)[0]) || 'no room';
+}
+// Runs roads round the block a new building is in, and gives it stations above and below.
+function wire(g, type, x, y) {
+  const port = g.ports[0], roads = [], stations = [], w = P.width(type);
+  if (/office|buyer|booker/.test(type)) return null;
+  if (y < 7) roads.push([5, 5, Math.ceil((x + 4 - 5) / 11) * 11 + 5, 5]);
+  else if (type === 'bay') { roads.push([5, 5, 5, y + 2]); stations.push([4, y, 1]); }
+  else {
+    const i = Math.floor((x - 6) / 11), j = Math.floor((y - 6) / 5), x1 = 16 + 11 * i, y0 = 5 + 5 * j;
+    roads.push([5, 5, 5, y0 + 5], [5, y0, x1, y0], [5, y0 + 5, x1, y0 + 5], [x1, 5, x1, y0 + 5]);
+    if (type === 'yard') stations.push(y === y0 + 2 ? [x, y - 1, 0] : [x, y + 1, 2]);
+    else if (type !== 'depot') stations.push([x, y - 1, 0], [x + w - 1, y + 2, 2]);
+  }
+  P.layOut(g, port, { roads, stations });
+  return null;
 }
 const add = (g, ...types) => types.forEach(type => assert.equal(tryBuild(g, type), null, type));
 
@@ -244,7 +270,7 @@ test('a longer chain works from data alone', () => {
   assert.ok(g.stats.sales > 6 * 60, `sold ${g.stats.sales}`);
 });
 
-test('removing a busy building finishes its work and refunds half', () => {
+test('removing a busy building finishes its work and refunds half, and its stations in full', () => {
   const g = bare(9), port = g.ports[0];
   assert.match(P.demolish(g, port, P.of(port, 'crane')[0].id), /at least one/);
   add(g, 'sawmill');
@@ -254,7 +280,7 @@ test('removing a busy building finishes its work and refunds half', () => {
   assert.equal(P.demolish(g, port, mill.id), null);
   run(g, 20);
   assert.equal(P.of(port, 'sawmill').length, 0);
-  assert.equal(g.stats.refunds, 400);
+  assert.equal(g.stats.refunds, 400 + 2 * RULES.stationCost);
 });
 
 test('a save carries on exactly after a reload', () => {
@@ -398,7 +424,7 @@ test('the tally counts every box once and never reserves more than there is', ()
       assert.ok(t.reserved >= 0 && t.reserved <= t.have, `${good} ${JSON.stringify(t)}`);
       const boxes = port.buildings.flatMap(b => b.boxes || []).filter(o => o.good === good && !o.taken).length;
       const inside = P.factories(port).reduce((n, b) => n + (b.input[good] || 0) + (b.output[good] || 0), 0);
-      const moving = port.movers.filter(m => m.task?.good === good && m.task.to.type !== 'bay').length;
+      const moving = port.movers.filter(m => m.task ? m.task.good === good && m.task.to.type !== 'bay' : m.box?.good === good).length;
       assert.equal(t.have, boxes + inside + moving, good);
     }
   });
@@ -587,4 +613,84 @@ test('busyness is kept for each of the last 120 hours', () => {
   run(g, 24 * 7, planner);
   assert.equal(port.used.length, 120);
   assert.ok(port.used.every(n => n >= 0 && n <= 100) && port.used.some(n => n > 0));
+});
+
+const line = (x0, y0, x1, y1) => Array.from({ length: Math.abs(x1 - x0) + Math.abs(y1 - y0) + 1 }, (_, i) => R.square(x0 + Math.sign(x1 - x0) * i, y0 + Math.sign(y1 - y0) * i));
+const everyBox = port => port.buildings.reduce((n, b) => n + (b.boxes?.length || 0), 0) + port.movers.filter(m => m.box).length + port.ships.reduce((n, o) => n + (o.kind === 'in' ? o.left : o.qty - o.left - o.staged), 0);
+
+test('a building without a way in says why, and is left alone', () => {
+  const g = rich(60), port = g.ports[0], before = port.buildings.length;
+  assert.equal(P.build(g, port, 'sawmill', 40, 30), null);
+  const mill = port.buildings[before], says = text => assert.match(P.status(g, port, mill), text);
+  fill(P.of(port, 'yard')[0], 'log', 4);
+  says(/needs a station/);
+  assert.equal(R.buildStation(g, port, 40, 29, 0), null);
+  says(/road in front/);
+  assert.equal(R.buildRoad(g, port, line(38, 28, 44, 28)), null);
+  says(/no way there and back/);
+  run(g, 10);
+  assert.equal(P.stock(port, 'log'), 4);
+  assert.equal(R.buildRoad(g, port, [...line(16, 5, 38, 5), ...line(38, 6, 38, 28)]), null);
+  run(g, 24);
+  assert.equal(P.stock(port, 'log'), 0);
+  R.setStation(port, port.stations.at(-1).id, 'load');
+  says(/drop-offs/);
+});
+
+test('roads and stations refund in full, and are not built over', () => {
+  const g = rich(61), port = g.ports[0], { money } = g, stations = port.stations.length;
+  assert.equal(R.buildRoad(g, port, line(30, 30, 39, 30)), null);
+  assert.equal(g.money, money - 10 * RULES.roadCost);
+  assert.match(P.canPlace(g, port, 'yard', 30, 30), /road/);
+  assert.match(R.checkRoad(g, port, line(1, 30, 5, 30)), /town/);
+  assert.match(R.checkRoad(g, port, line(5, 7, 12, 7)), /building/);
+  assert.match(R.checkStation(g, port, 30, 33, 0), /against a building/);
+  assert.equal(R.removeRoad(g, port, line(30, 30, 39, 30)), null);
+  P.build(g, port, 'sawmill', 30, 31);
+  R.buildStation(g, port, 30, 30, 0);
+  assert.equal(g.money, money - BUILDINGS.sawmill.cost - RULES.stationCost);
+  P.demolish(g, port, P.of(port, 'sawmill')[0].id);
+  const before = g.stats.refunds;
+  P.step(g, DT);
+  assert.equal(port.stations.length, stations, 'a station goes with its building');
+  assert.equal(g.stats.refunds - before, BUILDINGS.sawmill.cost / 2 + RULES.stationCost);
+});
+
+test('one-way roads are kept to', () => {
+  const g = rich(62), port = g.ports[0];
+  const ring = [...line(5, 5, 16, 5), ...line(16, 6, 16, 10), ...line(15, 10, 5, 10), ...line(5, 9, 5, 5)];
+  assert.equal(R.oneWay(port, ring), null);
+  for (const b of port.buildings) assert.equal(R.trouble(port, b), null, b.type);
+  fill(P.of(port, 'yard')[0], 'lumber', 4);
+  run(g, 24, () => { for (const m of port.movers) for (const s of m.held.slice(0, -1)) if (!s.gate && !R.net(port).gates.has(m.held[m.held.indexOf(s) + 1]?.gate)) assert.ok(port.roads[s.sq] >> s.out & 1, 'a mover went the wrong way'); });
+  assert.ok(g.stats.sales > 0);
+});
+
+test('changing roads and stations in use loses nothing, and everything carries on', () => {
+  for (let seed = 70; seed < 76; seed++) {
+    const g = rich(seed), port = g.ports[0], [berth] = P.of(port, 'berth');
+    let n = seed, off = 0;
+    const roll = k => (n = Math.imul(n ^ n >>> 15, 0x2c1b3c6d) + 0x6D2B79F5 | 0, (n >>> 8) % k);
+    for (let i = 0; i < 3; i++) { P.buyMover(g, port); add(g, 'depot'); }
+    for (const t of Object.values(port.market)) t.sell = false;
+    P.order(g, port, { good: 'log', qty: 60, arrival: 73, berth: berth.id });
+    run(g, 74);
+    fill(P.of(port, 'yard')[0], 'lumber', 4);
+    const plan = JSON.stringify([port.roads, port.stations]), total = everyBox(port);
+    const mend = () => { const [roads, stations] = JSON.parse(plan); Object.assign(port, { roads, stations }); R.changed(port); };
+    run(g, 60, () => {
+      if (!roll(5)) return mend();
+      const squares = Object.keys(port.roads).map(Number), used = port.movers.flatMap(m => m.held.filter(o => !o.gate)), sq = used.length && roll(2) ? used[roll(used.length)].sq : squares[roll(squares.length)], x = R.xOf(sq), y = R.yOf(sq);
+      if (roll(3)) R.removeRoad(g, port, [sq]);
+      else R.buildRoad(g, port, line(x, y, Math.min(20, x + roll(6)), y));
+      if (!roll(4) && port.stations.length) R.removeStation(g, port, port.stations[roll(port.stations.length)].id);
+      off += port.movers.filter(m => m.off).length;
+      assert.equal(everyBox(port), total, 'a box went missing');
+    });
+    assert.ok(off > 5, 'nobody had to move');
+    mend();
+    run(g, 120);
+    assert.equal(port.ships.length, 0);
+    assert.ok(port.movers.every(m => m.parked && !m.box), 'movers are stuck');
+  }
 });
