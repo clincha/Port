@@ -1,28 +1,84 @@
 # Features
 
-What the game does as of v0.7.0. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
+What the game does as of v0.9.0. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
 
-![A busy port](images/v0.6.0/busy-port.png)
+![A busy port](images/v0.9.0/busy-port.png)
 
 ## Goods
 
 | Goods | Price | Takes to arrive | Notes |
 | --- | --- | --- | --- |
-| Logs | Buy at $14 | 3 days | |
+| Logs | Order at $16 | 3 days | |
 | Lumber | Sells for $16 | | 1 log makes 2, in 1.2 hours |
-| Rice | Buy at $9 | 4 days | Needs 3 trust |
-| Fish | Buy at $20 | 30 hours | Needs 3 trust. Spoils after 2 days |
+| Rice | Order at $10 | 4 days | Needs 3 trust |
+| Fish | Order at $23 | 30 hours | Needs 3 trust. Spoils after 2 days |
 | Sushi | Sells for $28 | | 1 rice and 1 fish make 2, in 1 hour. Spoils after 4 days |
-| Steel | Buy at $30 | 4 days | Needs 6 trust |
+| Steel | Order at $35 | 4 days | Needs 6 trust |
 | Furniture | Sells for $84 | | 2 lumber and 1 steel make 1, in 2 hours |
+| Tinned fish | Sells for $34 | | 2 fish and 1 steel make 3, in 1.5 hours. Never spoils. Needs a small town |
+| Cabins | Sell for $340 | | 6 lumber, 2 steel and 1 furniture make 1, in 4 hours. Needs a town |
 
-These are the usual prices. They change every day, see [the market](#stock-and-the-local-market).
+These are the usual prices. They change every day, see [the market](#stock-and-the-local-market). Logs, rice, fish and steel cost less from [outposts](#outposts), if you fetch them yourself.
+
+## The region
+
+![The region map](images/v0.9.0/region.png)
+
+"Region", at the top of the map, shows everywhere you can trade. Tap a place to see what it sells or wants. The buttons beside it go straight to each of your ports. A dot on a button means that port, or one of your ships, needs you. Every port keeps running whichever one you are looking at.
+
+### Outposts
+
+Logging camps, fisheries, a farm and a steelworks each sell one good. They belong to other people, so all you can do is send a ship and buy. Their stores refill a little every day, and the price goes up as they empty: from about half of what ordering costs, to about the same.
+
+| Outpost | Sells | Holds | Adds a day |
+| --- | --- | --- | --- |
+| Pinewood Camp | Logs | 60 | 16 |
+| Tall Firs Camp | Logs | 90 | 22 |
+| Gull Rock Fishery | Fish | 40 | 14 |
+| Deep Bank Fishery | Fish | 50 | 18 |
+| Low Meadows Farm | Rice | 60 | 16 |
+| Ember Steelworks | Steel | 50 | 14 |
+
+### Your own ships
+
+| Ship | Holds | Speed | Cost | Per day | Needs |
+| --- | --- | --- | --- | --- | --- |
+| Coaster | 16 | Fast | $2,500 | $10 | 6 trust |
+| Freighter | 36 | Steady | $6,000 | $22 | 12 trust |
+| Bulk carrier | 60 | Slow | $11,000 | $34 | 20 trust |
+
+![Setting a route](images/v0.9.0/route.png)
+
+Buy a ship under Region, then tap places on the map in the order it should visit them. At an outpost, choose how much of the ship to fill. At one of your ports it unloads everything, and you choose what it loads next. It repeats the route until you stop it, or makes one trip if you untick "Keep repeating".
+
+- Your ships need a berth like any other, and appear on the timetable with a dark outline. They never pay overstay fees.
+- They load only what is spare: not what your contracts need, and not what Keep holds back. If there isn't enough, they wait 12 hours and leave with what they have.
+- They stop buying when the port they are going to has plenty or no room, and the ship's card says so.
+- Forecasts count what they are bringing. Trucks leave what they are due to load.
+
+A stopped ship sells for half its price.
+
+### More ports
+
+| Port | Costs | Pays more for |
+| --- | --- | --- |
+| Harwick | Yours from the start | |
+| Coldbay | 40 trust | Lumber, furniture, tinned fish, cabins |
+| Sunmere | 80 trust | Sushi, furniture, cabins |
+
+Opening a port spends the trust, so contracts get smaller until you earn it back, but everything you have unlocked stays unlocked. You get land, a berth, a crane, a truck bay, 6 yards and 3 movers. Make goods there, or ship them in from another port. Money and trust are shared. Buildings, stock, movers and contracts belong to each port.
+
+Each town pays up to 60% more for what it wants, and half the usual price for anything else.
+
+### Towns
+
+Towns grow as you sell them what they want, by truck or on contracts: from a village to a small town at $20,000, a town at $60,000, a large town at $140,000 and a city at $300,000. A bigger town's prices drop less with each sale, and its contracts are larger. The first small town unlocks the cannery, and the first town unlocks cabin works.
 
 ## Contracts
 
 ![A contract and its steps](images/v0.6.0/contract.png)
 
-Contracts pay nearly twice the market price for a set amount by a set day. You can hold one at first, and one more for each office you build, up to 4.
+Contracts pay nearly twice the market price for a set amount by a set day. Each port can hold one at first, and one more for each office you build there, up to 4.
 
 An accepted contract shows how long is left and the next thing to do. Once its supplies are sorted and its ship is booked, it shrinks to two lines and moves below the ones that need you.
 
@@ -91,11 +147,11 @@ The tab also lets you choose what they do first: ships, factories or trucks.
 
 ## Ordering ships
 
-![Ordering cargo](images/v0.6.0/ordering.png)
+![Ordering cargo](images/v0.9.0/ordering.png)
 
 Every order is a ship that needs time at a berth. Choose the cargo, the number of boxes and when it arrives. The outlined block on the timetable is the ship you are about to order. You can also tap the timetable to move it, or press "Next free slot".
 
-The price of each cargo is marked cheap, normal or dear compared with its usual price.
+Ordering costs about 15% more than the usual price, and needs no ship of your own. The price of each cargo is marked cheap, normal or dear compared with its usual price.
 
 Each ship costs $90 on top of its cargo, paid when you order. A ship to collect a contract costs $60 and needs a day's notice.
 
@@ -107,7 +163,7 @@ Each ship costs $90 on top of its cargo, paid when you order. A ship to collect 
 
 ![Timetable](images/v0.6.0/timetable.png)
 
-Blue ships bring cargo, yellow ships collect contracts, and dashed ones are repeat orders that haven't been placed yet. The block is how long the ship should need.
+Blue ships bring cargo, yellow ships collect contracts, a dark outline marks your own, and dashed ones are repeat orders that haven't been placed yet. The block is how long the ship should need.
 
 A ship that stays longer costs $8 an hour. Tap its berth, on the map or by name on the timetable, and choose "Send away now" to get rid of it: a ship that brought cargo takes the rest away, and one collecting a contract leaves with what it has. After 2 days of overstaying, it leaves by itself.
 
@@ -124,7 +180,7 @@ Trucks sell everything ticked, apart from what your contracts need. Two numbers 
 
 ### Buying office
 
-With a buying office, Keep also orders cargo. When the logs, rice, fish or steel that are here and on the way fall below it, the office orders more, at the next free slot. You can choose the berth it uses. It pays the usual price and ship fee, and tells you if you can't afford an order.
+With a buying office, Keep also orders cargo. When the logs, rice, fish or steel that are here and on the way fall below it, the office orders more, at the next free slot. You can choose the berth it uses. It pays the order price and ship fee, and tells you if you can't afford an order.
 
 ### Prices
 
@@ -149,6 +205,8 @@ Choose "Reserve yards" under Build, pick the goods, then tap the yards to keep f
 | Sawmill | $800 | $8 | Between quay and road | Logs into lumber |
 | Sushi kitchen | $1,400 | $12 | Between quay and road | Rice and fish into sushi |
 | Workshop | $2,200 | $16 | Between quay and road | Lumber and steel into furniture. Needs 6 trust |
+| Cannery | $2,600 | $16 | Between quay and road | Fish and steel into tinned fish. Needs a small town |
+| Cabin works | $5,000 | $30 | Between quay and road | Lumber, steel and furniture into cabins. Needs a town |
 | Mover depot | $250 | $1 | Between quay and road | Room for 4 movers |
 | Loading block | $300 | $2 | Directly below a crane | Holds 4 boxes for the next ship out |
 | Office | $700 | $6 | Between quay and road | Lets you hold one more contract. 3 at most |
@@ -159,7 +217,7 @@ Short trips matter, as movers drive to every box. Tap a building to see what it 
 
 "Between quay and road" includes the row beside the road.
 
-![Build](images/v0.7.0/build.png)
+![Build](images/v0.9.0/build.png)
 
 ## Upgrades
 
@@ -183,6 +241,10 @@ Most buildings can have one of two upgrades, for good. Tap a building and choose
 | Sushi kitchen | Careful | $1,000 | $4 | Makes half as much again from the same goods, but takes half as long again |
 | Workshop | Quick | $1,600 | $22 | Works half as fast again |
 | Workshop | Careful | $1,600 | $6 | Makes half as much again from the same goods, but takes half as long again |
+| Cannery | Quick | $1,800 | $22 | Works half as fast again |
+| Cannery | Careful | $1,800 | $6 | Makes half as much again from the same goods, but takes half as long again |
+| Cabin works | Quick | $3,000 | $36 | Works half as fast again |
+| Cabin works | Careful | $3,000 | $10 | Makes half as much again from the same goods, but takes half as long again |
 | Mover depot | Fast movers | $400 | $8 | Its movers drive a third faster |
 | Mover depot | Bigger depot | $200 | $1 | Houses 7 movers instead of 4 |
 | Office | Agent | $500 | $6 | Brings one more offer to choose from |
@@ -190,7 +252,7 @@ Most buildings can have one of two upgrades, for good. Tap a building and choose
 
 ## On a tablet or phone
 
-<img src="images/v0.6.0/phone.png" alt="The game on a phone" width="300">
+<img src="images/v0.9.0/phone.png" alt="The game on a phone" width="300">
 
 On a phone, the map stays at the top and the tabs below it hold everything else. "Zoom in" shows the map close up, and the Build tab zooms in by itself. Drag the map to move around.
 

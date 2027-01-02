@@ -36,10 +36,22 @@ main{flex:1;min-height:0;display:grid;grid-template:auto auto 1fr/minmax(0,1fr) 
 #tabs .on{border-color:var(--act)}
 aside{grid-area:side;margin-top:38px;padding:0 16px 20px;background:var(--paper);border-left:1px solid var(--line);overflow-y:auto}
 aside>section{display:none}
-main[data-tab=contracts] #contracts,main[data-tab=ships] #ships,main[data-tab=movers] #movers,main[data-tab=stock] #stock{display:block}
+main[data-tab=region] #region,main[data-tab=contracts] #contracts,main[data-tab=ships] #ships,main[data-tab=movers] #movers,main[data-tab=stock] #stock{display:block}
 #hint{margin:0;height:32px;line-height:32px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 canvas{display:block;width:100%;max-width:calc((100dvh - 292px - var(--rows,3)*33px)*24/14);aspect-ratio:24/14;touch-action:manipulation;cursor:pointer}
 #zoom{display:none}
+#port{position:relative}
+#ports{position:absolute;left:24px;top:40px;display:flex;gap:4px}
+#ports button{position:relative;min-height:36px;padding:0 10px;background:#fbfaf6e6;font-size:13px}
+#ports .on{background:var(--ink);border-color:var(--ink);color:#fff}
+#ports .new::after{content:'';position:absolute;top:-3px;right:-3px;width:10px;height:10px;border-radius:50%;background:#c77f1a}
+#region .card.on{border-color:var(--act);box-shadow:inset 0 0 0 1px var(--act)}
+#region .actions{flex-wrap:wrap;margin-top:8px}
+#region .actions button{flex:1 0 auto}
+.stop{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid var(--line)}
+.stop b{flex:1;font-weight:600;line-height:1.25}
+.stop select{flex:0 1 auto;max-width:112px;padding:3px 4px}
+.stop button{flex:none}
 #have{display:flex;gap:4px;height:38px;padding-top:6px}
 #have button{display:flex;align-items:center;gap:5px;min-height:0;padding:0 9px;font-weight:400}
 #have span{display:flex;align-items:center;gap:3px;color:var(--act)}
@@ -173,7 +185,9 @@ canvas{max-width:calc((100dvh - 214px - var(--rows,4)*33px)*24/14)}
   .speeds{grid-column:1/-1}.speeds button{flex:1;min-height:36px}
   main{display:flex;flex-direction:column}
   #port{flex:none;padding:0;position:relative}
-  #zoom{display:block;position:absolute;right:8px;top:46px;min-height:36px;padding:0 10px;font-size:13px;background:#fbfaf6e6}
+  #ports{left:6px;top:44px}
+  #ports button{padding:0 7px;font-size:12px}
+  #zoom{display:block;position:absolute;right:6px;top:44px;min-height:36px;padding:0 7px;font-size:12px;background:#fbfaf6e6}
   #hint{padding:0 10px;height:38px;line-height:19px;font-size:13px;white-space:normal}
   .scroll{height:58.33vw;overflow:hidden}
   canvas{max-width:none}
@@ -193,3 +207,5 @@ dialog::backdrop{background:#22292b80}
 dialog h2{margin:0}
 #buyer select{flex:none;width:auto}
 #movers .actions{flex-wrap:wrap}#movers .actions button{flex:1 0 auto}
+.slot.own{border-width:2px;border-color:var(--ink);line-height:18px}
+main[data-tab=region] :is(#have,#inspector,#berths){visibility:hidden}

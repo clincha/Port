@@ -2,6 +2,23 @@
 
 Every release is tagged, and has a container image with the same version: `ghcr.io/clincha/port:v0.1.0`.
 
+## [0.9.0] - 2027-01-02
+
+### Added
+
+- Region map, with a button for it and for each of your ports. A dot shows which one needs you
+- Six outposts that sell logs, fish, rice or steel for less than ordering. Their price goes up as their store empties
+- Your own ships, in three sizes. Tap places on the map to set a route, and they repeat it until you stop them
+- Two more ports, Coldbay for 40 trust and Sunmere for 80. Spending trust doesn't lock anything you have unlocked. Every port keeps running
+- Towns want different goods, pay half for the rest, and grow as you supply them. Bigger towns buy more and offer larger contracts
+- Tinned fish and cabins, with a cannery and cabin works to make them, once a town has grown enough
+
+### Changed
+
+- Ordering cargo costs 15% more, so fetching it yourself is worth it
+
+Games from v0.5.0 on carry on, and Harwick starts with what you have already sold there counted towards its growth. The old save is kept too, so going back to v0.7.0 returns to it as it was.
+
 ## [0.7.0] - 2027-01-02
 
 ### Added
