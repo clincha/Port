@@ -1,6 +1,6 @@
 # Features
 
-What the game does as of v0.6.1. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
+What the game does as of v0.7.0. See the [changelog](../CHANGELOG.md) for what changed and when. For an older version, open this page at its tag, such as [v0.4.1](https://github.com/clincha/Port/blob/v0.4.1/docs/features.md).
 
 ![A busy port](images/v0.6.0/busy-port.png)
 
@@ -45,7 +45,7 @@ The forecast counts what is in the port, what is on order, repeat orders, how fa
 
 ### Trust
 
-Trust brings larger contracts. At 3 trust you can order rice and fish and build a sushi kitchen, and at 6 you can order steel and build a furniture workshop. A buying office needs 8. Losing trust later doesn't lock them again.
+Trust brings larger contracts. At 3 trust you can order rice and fish and build a sushi kitchen, and at 6 you can order steel and build a furniture workshop. A buying office needs 8, and a contract booker 12. Losing trust later doesn't lock them again.
 
 ### Regular customers
 
@@ -54,6 +54,20 @@ Each on-time delivery improves your standing with that customer. They go from Ne
 Regulars and Partners also offer deals: 3 deliveries a few days apart, with a bonus of 30% at the end.
 
 Late or short deliveries lower your standing, and missed ones lower it a lot. If it runs out, they go elsewhere for 10 days.
+
+### Contract booker
+
+![Two contract bookers](images/v0.7.0/booker.png)
+
+A contract booker runs one berth for one product. Build it, then choose both below the map. You can change them later.
+
+- It takes the best-paid offer for its product that should be ready in time, won't hold up your other contracts, and has room in the yards. Then it books the ship.
+- It works on one contract at a time, and doesn't use your contract slots. Its contracts are marked "Booker".
+- Nothing else can use its berth: not your orders, repeat orders, the buying office or passing ships. You always need one berth without a booker.
+- It leaves rush jobs and 3-delivery deals for you.
+- It doesn't order supplies. Set a Keep for its product, so trucks leave it some, and for what the product is made from, so a buying office orders more.
+
+If you remove it, its contract becomes yours.
 
 ### Rush jobs
 
@@ -139,12 +153,13 @@ Choose "Reserve yards" under Build, pick the goods, then tap the yards to keep f
 | Loading block | $300 | $2 | Directly below a crane | Holds 4 boxes for the next ship out |
 | Office | $700 | $6 | Between quay and road | Lets you hold one more contract. 3 at most |
 | Buying office | $1,500 | $12 | Between quay and road | Orders cargo for you. Needs 8 trust. 1 at most |
+| Contract booker | $3,000 | $20 | Between quay and road | Takes contracts for one product, with a berth to itself. Needs 12 trust |
 
 Short trips matter, as movers drive to every box. Tap a building to see what it is doing or why it has stopped, to pause a factory, or to remove it for half its price.
 
 "Between quay and road" includes the row beside the road.
 
-![Build](images/v0.6.0/build.png)
+![Build](images/v0.7.0/build.png)
 
 ## Upgrades
 

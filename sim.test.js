@@ -526,11 +526,47 @@ test('nothing breaks with upgrades, stores and limits changed at random', () => 
       if (options.length) P.upgrade(g, port, b.id, options[roll(options.length)]);
       const good = Object.keys(GOODS)[roll(7)];
       if (good !== 'cloth') Object.assign(P.trade(port, good), { keep: roll(30), most: roll(2) ? null : roll(60) + 10 });
-      tryBuild(g, ['shed', 'cold', 'buyer'][roll(3)], [roll(24), 10]);
+      tryBuild(g, ['shed', 'cold', 'buyer', 'booker'][roll(4)], [roll(24), 10]);
+      const bookers = P.of(port, 'booker'), berths = P.of(port, 'berth'), booker = bookers[roll(Math.max(1, bookers.length))];
+      if (booker) P.setBooker(g, port, booker.id, { good: ['lumber', 'sushi', 'furniture'][roll(3)], berth: roll(5) ? berths[roll(berths.length)].id : null });
+      if (booker && !roll(8)) P.demolish(g, port, booker.id);
       if (g.money < 2000) g.money += 5000;
     });
     assert.ok(g.stats.delivered > 1, `seed ${seed} delivered ${g.stats.delivered}`);
   }
+});
+
+test('a contract booker takes contracts it can meet, on a berth of its own', () => {
+  const g = rich(50, 'sawmill', 'booker'), port = g.ports[0], [first] = P.of(port, 'berth'), [booker] = P.of(port, 'booker');
+  assert.match(P.setBooker(g, port, booker.id, { good: 'lumber', berth: first.id }), /Build another/);
+  assert.equal(P.build(g, port, 'berth', 16, QUAY - 2), null);
+  const own = P.of(port, 'berth')[1];
+  assert.match(P.setBooker(g, port, booker.id, { berth: own.id }), /no crane/);
+  assert.equal(P.build(g, port, 'crane', 17, QUAY), null);
+  assert.equal(P.setBooker(g, port, booker.id, { berth: own.id }), null);
+  assert.match(P.order(g, port, { good: 'log', qty: 8, arrival: 80, berth: own.id }), /booker/);
+  g.offers = [{ id: 901, good: 'lumber', qty: 20, customer: 'Ashdown Homes', days: 9, pay: 700, expires: 999 }, { id: 902, good: 'lumber', qty: 20, customer: 'Ashdown Homes', days: 9, pay: 900, rounds: 3, every: 120, expires: 999 }, { id: 903, good: 'lumber', qty: 20, customer: 'Ashdown Homes', hours: 60, rush: true, pay: 1900, expires: 999 }];
+  run(g, 3);
+  assert.equal(g.contracts.length, 0, 'nothing is ready, so nothing is taken');
+  assert.equal(P.order(g, port, { good: 'log', qty: 20, arrival: 90, berth: first.id }), null);
+  run(g, 3);
+  assert.equal(g.contracts.length, 1);
+  assert.equal(g.contracts[0].pay, 700);
+  assert.equal(P.slotsUsed(g), 0);
+  assert.equal(port.ships.find(o => o.kind === 'out').berth, own.id);
+  while (g.contracts.some(c => c.pay === 700) && g.time < 400) run(g, 1);
+  assert.equal(g.stats.onTime, 1);
+});
+
+test('removing a contract booker hands its contract to you', () => {
+  const g = rich(51, 'sawmill', 'booker'), port = g.ports[0], [booker] = P.of(port, 'booker');
+  g.offers = [];
+  g.contracts = [{ id: 900, good: 'lumber', qty: 20, pay: 900, customer: 'x', port: port.id, due: 24 * 9, booker: booker.id }];
+  assert.equal(P.slotsUsed(g), 0);
+  P.demolish(g, port, booker.id);
+  run(g, 1);
+  assert.equal(P.slotsUsed(g), 1);
+  assert.equal(P.bookCollection(g, port, { contract: 900, berth: P.of(port, 'berth')[0].id, arrival: 60 }), null);
 });
 
 test('a v0.5 game carries on', () => {
@@ -539,7 +575,7 @@ test('a v0.5 game carries on', () => {
   const old = JSON.parse(JSON.stringify(g));
   old.v = 5;
   const now = P.load(old);
-  assert.equal(now.v, 6);
+  assert.equal(now.v, 7);
   run(now, 24 * 10, planner);
 });
 

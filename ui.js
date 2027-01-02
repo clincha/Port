@@ -1,6 +1,6 @@
 {
   const P = window.PortSim, { GOODS, RECIPES, BUILDINGS, UPGRADES, LEVELS, RULES, W, H, QUAY, ROAD } = window.PortData, $ = id => document.getElementById(id);
-  const T = 40, HOURS_PER_SECOND = 0.2, DT = 0.05, SAVE = 'port-6', OLD = 'port-5', SLOW = 'port-slow';
+  const T = 40, HOURS_PER_SECOND = 0.2, DT = 0.05, SAVE = 'port-7', OLD = ['port-6', 'port-5'], SLOW = 'port-slow';
   const BACK = 12, AHEAD = 156, VIEW = BACK + AHEAD;
   const canvas = $('map'), g = canvas.getContext('2d'), main = document.querySelector('main');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -15,7 +15,7 @@
     steel: '<g stroke="#4b5a66" stroke-width="1.200"><path d="M2 4h20v4h-7.500v8H22v4H2v-4h7.500V8H2z" fill="#9fb0bd"/></g><path d="M4 5.800h16M4 17.800h16" stroke="#d3dde4" stroke-width="1.400"/>',
     furniture: '<path d="M6 2h12v11H6z" fill="#b0713c" stroke="#6b4020" stroke-width="1.200"/><path d="M9 4.500v6M12 4.500v6M15 4.500v6" stroke="#6b4020" stroke-width="1.300"/><path d="M4 12.500h16v4H4z" fill="#cf8f53" stroke="#6b4020" stroke-width="1.200"/><path d="M6 17v5.500M18 17v5.500" stroke="#6b4020" stroke-width="2.600"/>',
   };
-  const LOOK = { sawmill: ['#8a7a5c', '#a2906f'], kitchen: ['#8c4a43', '#a65d55'], buyer: ['#8a6f95'], bay: ['#8b9492'], office: ['#7d8a75'], workshop: ['#5f6f52', '#78896a'], depot: ['#59666b'] };
+  const LOOK = { sawmill: ['#8a7a5c', '#a2906f'], kitchen: ['#8c4a43', '#a65d55'], buyer: ['#8a6f95'], booker: ['#3f6b78'], bay: ['#8b9492'], office: ['#7d8a75'], workshop: ['#5f6f52', '#78896a'], depot: ['#59666b'] };
   const TYPES = Object.keys(BUILDINGS);
   const WORK = { ships: ['Ships', 'loading and unloading'], factories: ['Factories', 'bringing goods and taking away what is made'], trucks: ['Trucks', 'selling to the local market'] };
 
@@ -40,6 +40,7 @@
   let draft = { good: 'log', qty: 16, arrival: 0, berth: null, every: 0, auto: true, contract: null };
 
   const berths = () => [...P.of(port, 'berth')].sort((a, b) => a.x - b.x);
+  const mine = () => P.openBerths(port);
   const berthName = id => `Berth ${berths().findIndex(b => b.id === id) + 1}`;
   const say = (text, bad) => { notice = { text, bad, until: performance.now() + 6000 }; };
   const save = () => { try { localStorage.setItem(SAVE, JSON.stringify(s)); } catch {} };
@@ -148,7 +149,7 @@
   }
 
   function contractCard(p) {
-    const c = p.contract, late = s.time > c.due, loaded = p.ship ? c.qty - p.ship.left - p.ship.staged : 0;
+    const c = p.contract, booker = P.bookerFor(port, c), late = s.time > c.due, loaded = p.ship ? c.qty - p.ship.left - p.ship.staged : 0;
     const steps = [], hand = [];
     if (p.yards) steps.push({ yards: true, optional: p.tight, ...step(p.tight ? 'todo' : 'urgent', `Add ${plural(p.yards, 'yard')}<br><span class="soft">${p.tight ? 'This would fill almost every space' : `${some(c.qty, c.good)} will not fit as things stand`}</span>`, '<button data-build="yard">Build</button>') });
     for (const i of p.steps) {
@@ -168,16 +169,17 @@
     if (hand.length) steps.unshift(step('done', `${cap(hand.join(', '))} in hand`));
     const plants = p.steps.at(-1).plants;
     steps.push(step(p.finished >= c.qty ? 'done' : p.ready || P.madeBy(port, c.good) ? 'going' : 'todo', `Make ${some(c.qty, c.good)}<br><span class="soft">${p.ready} ready${p.finished < c.qty && plants ? `, about ${span(p.make)} of work left` : ''}</span>`));
-    if (!p.ship) {
+    if (!p.ship && booker) steps.push(step('going', 'Your contract booker will book its ship'));
+    else if (!p.ship) {
       const tooLate = s.time + RULES.collectLead > p.shipBy;
       steps.push({ booking: true, ...step(tooLate ? 'urgent' : 'todo', `Book a ship to collect it<br>${tooLate ? '<span class="bad">It will be late</span>' : `<span class="soft">to arrive by ${when(p.shipBy)}</span>`}`, `<button data-collect="${c.id}">Book</button>`) });
     } else steps.push(step('going', p.ship.state === 'sailing' ? `Ship to collect it<br><span class="soft">due ${when(p.ship.arrival)}</span>` : `Loading at ${berthName(p.ship.berth)}<br><span class="soft">${loaded} of ${c.qty} on board</span>`));
     const open = opened.has(c.id), jobs = steps.filter(o => o.button && !(o.optional || p.finished >= c.qty && o.yards)), rank = o => o.yards ? 2 : o.state === 'urgent' ? 0 : o.booking ? 3 : 1, [next] = [...jobs].sort((a, b) => rank(a) - rank(b));
     const left = late ? `<span class="bad">Late by ${span(s.time - c.due)}</span>` : `Due in ${span(c.due - s.time)}`;
-    const brief = next ? `${left}${c.rush ? ', rush job' : ''}. ${outlook(p, forecast())}` : `${late ? `${left}. ` : ''}${progress(p, loaded)}`;
+    const brief = next ? `${left}${c.rush ? ', rush job' : ''}. ${outlook(p, forecast())}` : `${late ? `${left}. ` : ''}${p.ship ? progress(p, loaded) : outlook(p, forecast())}`;
     const full = `<div>${c.customer}${c.rush ? ', rush job' : c.rounds ? `, delivery ${c.round} of ${c.rounds}` : ''}<br><span class="${late ? 'bad' : ''}">${late ? `Late: was due ${due(c.due)}. Pays 10% less each day.` : `Due ${due(c.due)}`}</span><br>${outlook(p, forecast())}</div>
       <div class="bar"><i style="width:${p.finished / c.qty * 100}%"></i><i style="width:${p.ready / c.qty * 100}%"></i></div><ol>${steps.map(o => o.html).join('')}</ol>`;
-    return { waiting: !next, html: `<div class="card deal ${c.rush ? 'rush' : ''} ${next ? '' : 'set'}"><button class="head" data-fold="${c.id}" aria-expanded="${open}"><span class="line"><b>${icon(c.good)} ${some(c.qty, c.good)}</b><b>${cash(c.pay)}</b></span>${open ? '' : `<span class="brief">${brief}</span>`}</button>
+    return { waiting: !next, html: `<div class="card deal ${c.rush ? 'rush' : ''} ${next ? '' : 'set'}"><button class="head" data-fold="${c.id}" aria-expanded="${open}"><span class="line"><b>${icon(c.good)} ${some(c.qty, c.good)}</b>${booker ? '<span class="level">Booker</span>' : ''}<b>${cash(c.pay)}</b></span>${open ? '' : `<span class="brief">${brief}</span>`}</button>
       ${open ? full : next ? `<ol>${next.html}</ol>` : ''}</div>` };
   }
 
@@ -230,7 +232,7 @@
   const amount = () => collecting()?.qty ?? draft.qty;
 
   function bestBerth(from, qty, every) {
-    return berths().filter(b => P.cranesAt(port, b).length).map(b => ({ berth: b.id, arrival: P.nextFree(port, b, from, P.slotFor(port, b, qty), every) })).sort((a, b) => a.arrival - b.arrival)[0];
+    return mine().map(b => ({ berth: b.id, arrival: P.nextFree(port, b, from, P.slotFor(port, b, qty), every) })).sort((a, b) => a.arrival - b.arrival)[0];
   }
   function openOrder(good, qty, from = 0) {
     draft = { ...draft, good, qty: Math.min(RULES.maxShip, Math.max(RULES.minShip, qty)), every: 0, contract: null };
@@ -254,8 +256,8 @@
 
   function drawForm() {
     if (draft.contract && (!collecting() || port.ships.some(o => o.contract === draft.contract))) draft.contract = null;
-    const c = collecting(), list = berths();
-    let berth = P.byId(port, draft.berth);
+    const c = collecting(), usable = berths().filter(b => !P.bookerAt(port, b)), list = usable.length ? usable : berths();
+    let berth = list.find(b => b.id === draft.berth);
     if (!berth) { berth = list[0]; draft.berth = berth.id; }
     const qty = amount(), slot = P.slotFor(port, berth, qty);
     if (draft.auto) draft.arrival = P.nextFree(port, berth, soonest(), slot, draft.every);
@@ -265,7 +267,7 @@
     put($('goods'), Object.entries(GOODS).filter(([, x]) => x.buy).map(([k, x]) => `<button type="button" data-good="${k}" class="${k === draft.good ? 'on' : ''}" ${P.unlocked(s, x) ? '' : 'disabled'}>${icon(k)} ${cap(x.name)}, $${P.buyPrice(port, k).toFixed(1)}<small>${P.unlocked(s, x) ? `<span class="${cheap(P.trade(port, k).trend)}">${cap(cheap(P.trade(port, k).trend))}</span>, ${span(x.lead)} to arrive${x.fresh ? `, lasts ${span(x.fresh)}` : ''}` : `Needs ${x.trust} trust`}</small></button>`).join(''));
     if (document.activeElement !== $('qty')) $('qty').value = draft.qty;
     $('arrival').textContent = when(draft.arrival);
-    put($('berth'), list.map((b, i) => `<option value="${b.id}">Berth ${i + 1}</option>`).join(''));
+    put($('berth'), list.map(b => `<option value="${b.id}">${berthName(b.id)}</option>`).join(''));
     $('berth').value = draft.berth;
     $('berth-row').hidden = list.length < 2;
     $('repeat').value = draft.every;
@@ -306,7 +308,7 @@
   function berthDetail(b) {
     const mine = port.ships.filter(o => o.berth === b.id).sort((p, q) => p.arrival - q.arrival), now = mine.find(o => o.state === 'working'), waiting = mine.filter(o => o.state === 'waiting');
     if (!P.cranesAt(port, b).length) return { text: '<span class="bad">Needs a crane before ships can use it</span>' };
-    if (!now) return { text: mine.length ? `Free until ${when(mine[0].arrival)}` : 'Nothing booked' };
+    if (!now) return { text: (P.bookerAt(port, b) ? 'Run by a contract booker. ' : '') + (mine.length ? `Free until ${when(mine[0].arrival)}` : 'Nothing booked') };
     const over = s.time > now.arrival + now.slot, left = now.left + now.staged, doing = P.shipStatus(s, port, now);
     const text = now.kind === 'in' ? `${some(left, now.good)} left to unload` : `${now.qty - left} of ${some(now.qty, now.good)} loaded`;
     const idle = /oading/.test(doing) ? '' : `. ${doing}`;
@@ -319,9 +321,10 @@
   function drawBerths() {
     const list = berths(), rows = $('rows');
     main.style.setProperty('--rows', Math.max(4, list.length));
-    if (rows.dataset.key !== list.map(b => b.id).join()) {
-      rows.dataset.key = list.map(b => b.id).join();
-      rows.innerHTML = list.map((b, i) => `<div class="berth"><button class="who" data-show="${b.id}">Berth ${i + 1}</button><div class="track" data-track="${b.id}"></div></div>`).join('');
+    const key = list.map(b => b.id + (P.bookerAt(port, b)?.good || '')).join();
+    if (rows.dataset.key !== key) {
+      rows.dataset.key = key;
+      rows.innerHTML = list.map((b, i) => `<div class="berth"><button class="who" data-show="${b.id}">Berth ${i + 1}${P.bookerAt(port, b)?.good ? ` ${icon(P.bookerAt(port, b).good)}` : ''}</button><div class="track" data-track="${b.id}"></div></div>`).join('');
     }
     let ticks = '', lines = '';
     for (let d = Math.max(0, Math.ceil((s.time - BACK) / 24) * 24); d < s.time + AHEAD; d += 24) {
@@ -407,7 +410,7 @@
     });
     drawRecipes();
     const buyer = BUILDINGS.buyer;
-    put($('buyer'), P.of(port, 'buyer').length ? `<div class="card line"><span>Your buying office orders logs, rice, fish and steel when what is here and coming falls below Keep.</span><select id="buyer-berth" aria-label="Berth for the buying office"><option value="">Any berth</option>${berths().map((b, i) => `<option value="${b.id}" ${b.id === port.buyerBerth ? 'selected' : ''}>Berth ${i + 1}</option>`).join('')}</select></div>`
+    put($('buyer'), P.of(port, 'buyer').length ? `<div class="card line"><span>Your buying office orders logs, rice, fish and steel when what is here and coming falls below Keep.</span><select id="buyer-berth" aria-label="Berth for the buying office"><option value="">Any berth</option>${mine().map(b => `<option value="${b.id}" ${b.id === port.buyerBerth ? 'selected' : ''}>${berthName(b.id)}</option>`).join('')}</select></div>`
       : `<div class="card slotcard line"><span>Want cargo ordered for you?<br><span class="soft">A buying office orders what you choose to keep. ${cash(buyer.cost)}</span></span>${P.unlocked(s, buyer) ? '<button data-build="buyer">Build</button>' : `<span class="soft">Needs ${buyer.trust} trust</span>`}</div>`);
     put($('bank'), `<h2>Bank</h2><p>${s.loan > 0 ? `You owe ${cash(s.loan)}. A quarter of what you earn goes towards it.` : `If you fall below ${cash(RULES.loan / 2)}, the bank lends ${cash(RULES.loan)} and takes back ${cash(RULES.loanRepay)} from what you earn.`}</p><button data-borrow ${s.money < RULES.loan / 2 ? '' : 'disabled'}>Borrow ${cash(RULES.loan)}</button>`);
   }
@@ -432,8 +435,20 @@
     const inside = o => Object.entries(o).filter(([, n]) => n).map(([k, n]) => some(n, k)).join(', ');
     const berth = b.type === 'berth' && berthDetail(b);
     const up = UPGRADES[b.type]?.[b.up], text = b.boxes ? contents(b.boxes) + (b.closing ? '. Being removed' : '') : recipe ? `${recipeIcons(recipe, up?.yield)}. ${P.status(s, port, b)}. ${inside(b.input) ? `Holds ${inside(b.input)}. ` : ''}${inside(b.output) ? `${inside(b.output)} to go out. ` : ''}` : berth ? berth.text : P.status(s, port, b) || spec.blurb;
+    if (b.type === 'booker' && !b.closing) return drawBooker(b);
     const asking = sure.id === b.id && performance.now() < sure.until;
     put($('inspector'), `<span><b>${b.type === 'berth' ? berthName(b.id) : spec.name}</b>${up ? ` (${up.name.toLowerCase()})` : ''}${text ? ': ' + text : ''}</span>${b.type === 'yard' ? `<span class="wide">Keep for</span>${choices(b.only, 'keep-yard')}` : ''}${UPGRADES[b.type] && !up && !b.closing ? '<button data-improve>Upgrade</button>' : ''}${recipe && !b.closing ? `<button data-pause>${b.paused ? 'Resume' : 'Pause'}</button>` : ''}${berth?.button || ''}${berth?.button ? '' : `<button data-remove>${b.closing ? 'Keep it' : asking ? `Sure? ${cash(spec.cost * RULES.refund)} back` : 'Remove'}</button>`}`);
+  }
+
+  function drawBooker(b) {
+    const job = s.contracts.find(c => c.booker === b.id), ready = b.good && P.byId(port, b.berth), asking = sure.id === b.id && performance.now() < sure.until;
+    const doing = job ? `on ${some(job.qty, job.good)}` : !ready ? '<span class="bad">needs setting up</span>' : 'no job yet';
+    const products = Object.keys(GOODS).filter(k => GOODS[k].contract && P.unlocked(s, GOODS[k]));
+    const places = berths().filter(o => b.berth === o.id || !P.bookerAt(port, o) && P.cranesAt(port, o).length);
+    put($('inspector'), `<span><b>Booker</b>: ${doing}</span>
+      <select id="booker-good" aria-label="Product"><option value="">Product</option>${products.map(k => `<option value="${k}" ${k === b.good ? 'selected' : ''}>${cap(GOODS[k].name)}</option>`).join('')}</select>
+      <select id="booker-berth" aria-label="Berth it runs"><option value="">Berth</option>${places.map(o => `<option value="${o.id}" ${o.id === b.berth ? 'selected' : ''}>${berthName(o.id)}</option>`).join('')}</select>
+      <button data-remove>${asking ? `Sure? ${cash(BUILDINGS.booker.cost * RULES.refund)} back` : 'Remove'}</button>`);
   }
 
   function askUpgrade(id) {
@@ -554,6 +569,7 @@
         box(x + 2, y + 2, 36, 36, 2, LOOK[b.type]?.[0] || '#8b9492');
         if (b.type === 'office') for (let i = 0; i < 9; i++) box(x + 8 + i % 3 * 9, y + 8 + Math.floor(i / 3) * 9, 6, 6, 1, '#e9e6dc');
         if (b.type === 'buyer') { box(x + 9, y + 8, 22, 24, 1, '#f4f2ea'); for (let i = 0; i < 4; i++) box(x + 12, y + 12 + i * 5, 16, 2, 0, '#8a6f95'); }
+        if (b.type === 'booker') { box(x + 8, y + 9, 24, 22, 1, '#f4f2ea'); box(x + 8, y + 9, 24, 6, 1, '#c77f1a'); if (b.good) goods(b.good, x + 13, y + 16, 14); }
         if (b.type === 'bay') { box(x + 4, y + 47, 22, 17, 1, '#f4f2ea'); box(x + 27, y + 49, 9, 13, 2, '#8c4a43'); }
       }
       if (b.up && b.type !== 'crane') star(x + P.width(b.type) * T - 2, y + (b.type === 'berth' ? 7 : 2));
@@ -627,7 +643,10 @@
       if (b.up) return attempt(`It already has ${UPGRADES[b.type][b.up].name.toLowerCase()}`);
       return askUpgrade(b.id);
     }
-    if (tool) return attempt(P.build(s, port, tool, p.x, p.y));
+    if (tool) {
+      if (attempt(P.build(s, port, tool, p.x, p.y)) && tool === 'booker') { setTool(null); chosen = under(p).id; }
+      return;
+    }
     chosen = under(p)?.id ?? null;
   });
 
@@ -673,7 +692,8 @@
     const button = e.target.closest('button');
     if (button) for (const [k, v] of Object.entries(button.dataset)) ACTIONS[k]?.(v, button.dataset);
     const track = e.target.closest('[data-track]');
-    if (track) {
+    if (track && P.bookerAt(port, P.byId(port, +track.dataset.track))) attempt('A contract booker runs that berth');
+    else if (track) {
       const r = track.getBoundingClientRect();
       if (main.dataset.tab !== 'ships') setTab('ships');
       draft.berth = +track.dataset.track;
@@ -693,6 +713,12 @@
     e.target.blur();
     if (e.target.id === 'keep-tool') keepFor = e.target.value || null;
     if (e.target.id === 'keep-yard') attempt(P.reserve(port, chosen, e.target.value));
+    if (e.target.id.startsWith('booker')) {
+      const b = P.byId(port, chosen);
+      attempt(P.setBooker(s, port, chosen, e.target.id === 'booker-good' ? { good: e.target.value } : { berth: +e.target.value || null }));
+      if (!notice && b.good && b.berth && !P.trade(port, b.good).keep) say(`Set a Keep for ${GOODS[b.good].name} under Stock, or trucks may sell what it could ship.`);
+    }
+    shown.delete($('inspector'));
     painted = 0;
   });
   $('repeat').innerHTML = [0, 1, 2, 3, 4, 5, 7, 10].map(d => `<option value="${d * 24}">${d ? `Every ${d === 1 ? 'day' : d + ' days'}` : 'No, just once'}</option>`).join('');
@@ -754,6 +780,7 @@
       if (e.type === 'spoiled') spoiled[e.good] = (spoiled[e.good] || 0) + 1;
       if (e.type === 'refused') say(`You could not pay for the repeat order of ${some(e.qty, e.good)}, so it was skipped.`, true);
       if (e.type === 'broke') say(`Your buying office could not pay for ${some(e.qty, e.good)}.`, true);
+      if (e.type === 'booked') say(`Your contract booker took ${some(e.qty, e.good)} for ${cash(e.pay)}.`);
       if (e.type === 'unloaded') say(`${cap(some(e.qty, e.good))} unloaded${e.fee ? `, with ${cash(e.fee)} in overstay fees` : ''}.`, e.fee > 0);
       if (e.type === 'delivered') say(e.sent < e.qty ? `${e.customer} got ${e.sent} of ${some(e.qty, e.good)} and paid ${cash(e.pay)}.` : `${e.customer} paid ${cash(e.pay)}${e.late ? ', less for being late' : '. Trust went up'}.`, e.late > 0 || e.sent < e.qty);
       if (e.type === 'gaveUp') say(`The ${GOODS[e.good].name} ship at ${berthName(e.berth)} gave up waiting and left.`, true);
@@ -775,7 +802,7 @@
 
   function start(data) {
     let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(SAVE) || localStorage.getItem(OLD)); } catch {}
+    try { saved = JSON.parse([SAVE, ...OLD].map(k => localStorage.getItem(k)).find(Boolean)); } catch {}
     s = P.load(data) || P.load(saved) || P.newGame();
     [port] = s.ports;
     setSpeed(0);
